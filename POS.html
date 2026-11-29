@@ -2387,43 +2387,103 @@ function convertQtyToUnit(qty, fromUnit, toUnit) {
 // Only groups you confirmed as the SAME item are listed here.
 // (Peri Peri Burger Sauce is deliberately NOT merged with Peri Peri Sauce.)
 const ING_ALIAS_GROUPS = [
-  // ── your original groups (extended with the Excel spellings) ──
+  // toppings / proteins
   ['Flour Maida', 'Maida', 'White Flour', 'Flour (Atta)', 'Flor (Atta)', 'Atta', 'Flour Atta'],
   ['Chicken Fajita', 'Fajita', 'Fajita Chicken', 'Fajita Topping'],
+  ['Tikka Topping', 'Chicken Tikka', 'Tikka'],
+  ['Mughlai Topping', 'Mughlai'],
+  ['Chicken Malai', 'Malai', 'Malai Topping', 'Malai Chicken'],
+  ['Seekh Kabab', 'Kabab'],
+  ['Burger Fillet', 'Boneless Burger Fillet', 'Boneless Chest Fillet'],
+  ['Boneless Thigh Fillet', 'Zinger Fillet', 'Bonless Thigh Zinger', 'Zinger Boneless'],
+  ['Steak Fillet', 'Chicken Steak Fillet', 'Stake Fillit', 'Steak Fillit'],
+  ['Hot Shots', 'Chicken Pop Shots', 'Hot Shot'],
+  ['Wings', 'Chicken Wings'],
+  ['Nuggets', 'Chicken Nuggets'],
+  ['Chicken Patty', 'Chicken Patty (K&Ns)'],
+  ['Chapli Patty', 'Chapli'],
+  ['Sausage', 'Sausages', 'Saucages Small'],
+  // sauces
   ['Bonfire Sauce', 'BonFire Sauce', 'Bonefire Sauce', 'Bone Fire', 'Bone Fire Sauce'],
   ['Chili Mayo Sauce', 'Chilli Mayo Sauce', 'Chili Mayo', 'Chilli Mayo'],
   ['Peri Peri Sauce', 'Peri-Peri Sauce', 'Peri Peri Pizza'],
+  ['Mexican Burger Sauce', 'Mexican Sauce'],
+  ['Chippotle Sauce', 'Chipotle Sauce'],
+  ['Red Mild', 'Red Mild Sauce'],
+  ['Steak Merrination', 'Steak Marination'],
+  ['Red Marrination', 'Red Marination'],
+  ['Chili Garlic 4L', 'Chilli Garlic Sauce', 'Chili Garlic Sauce', 'Chili Garlic'],
+  ['Ketchup 4L', 'Tomato Ketchup'],
+  ['Ketchup Sachet', 'Tomato Sachet'],
+  ['Chili Garlic Sachet', 'Chilli Sachet', 'Chili Sachet'],
+  ['Dip Sauce', 'P1 Dip'],
+  ['Mayonese', 'Mayonnaise', 'Mayonaise', 'Plain Mayo'],
+  ['Tobasco', 'Tobassco', 'Tabasco', 'Tabasco Sauce'],
+  // veg / dairy / dry
   ['Jalapeno', 'Jalapeños', 'Jalapenos'],
   ['Olives', 'Black Olives', 'Black Olive'],
   ['Cucumber', 'Cuccumber', 'Cuccmber'],
   ['Iceberg', 'Ice Berg', 'Ice Burg'],
-  ['Mexican Burger Sauce', 'Mexican Sauce'],
-  ['Chicken Malai', 'Malai', 'Malai Topping', 'Malai Chicken'],
   ['Tomato', 'Tomato Slice', 'Tomatto'],
-  ['Seekh Kabab', 'Kabab'],
-  ['Boneless Thigh Fillet', 'Zinger Fillet', 'Bonless Thigh Zinger', 'Zinger Boneless'],
-  ['Hot Shots', 'Chicken Pop Shots', 'Hot Shot'],
-  ['Coke 1.5L', 'Coke 1.5', '1.5 Ltr coke', 'Coke 1.5 Liter'],
-  // ── new: spelling / naming differences between recipes, POS menu and your sheet ──
-  ['Chippotle Sauce', 'Chipotle Sauce'],
-  ['Steak Merrination', 'Steak Marination'],
-  ['Red Marrination', 'Red Marination'],
-  ['Fetusine Alfredo', 'Fettuccine Alfredo', 'Fettuccine'],
-  ['Elbow Macrroni', 'Elbow Macaroni', 'Macaroni'],
-  ['Mayonese', 'Mayonnaise'],
-  ['Bread Crums', 'Bread Crumbs'],
-  ['Tobasco', 'Tobassco', 'Tabasco'],
+  ['Garlic Cloves', 'Garlic (fresh crushed)', 'Garlic Fresh Crushed'],
+  ['Pickle', 'Pickle Cucumber'],
+  ['Olpers Milk', 'Milk', 'Milk (Liquid)'],
+  ['Cream Milk Pack', 'Cream', 'Milk Pack Cream'],
+  ['Butter', 'Butter Fresh'],
   ['Eggs', 'Egg'],
+  ['Blend', 'Dough Blend'],
+  ['Bread Crums', 'Bread Crumbs', 'Bread Crumbing', 'Breading'],
+  ['Fetusine Alfredo', 'Fettuccine Alfredo', 'Fettuccine', 'Boiled Fettuccine'],
+  ['Elbow Macrroni', 'Elbow Macaroni', 'Macaroni', 'Elbow Macroni'],
+  ['Crushed Red Chilli', 'Chili Crush', 'Crush Red Chilli'],
+  ['White Pepper', 'White Pepper Powder'],
+  ['Black Pepper', 'Black Pepper Powder'],
+  // bread
+  ['Dawn Paratha', 'Paratha Bread', 'Paratha'],
+  ['Tortila Bread', 'Tortilla Bread'],
+  ['Sandwitch Bread', 'Sandwich Bread'],
+  // drinks
+  ['Coke 1.5L', 'Coke 1.5', '1.5 Ltr coke', 'Coke 1.5 Liter'],
   ['Coke 1 Liter', 'Coca Cola 1 Liter', 'Coke Liter'],
   ['Coke Buddy', 'Coke Buddy 345 ml'],
   ['Sprite Buddy', 'Sprite Buddy 345 ml'],
   ['Water Large', 'Large water'],
   ['Water Small', 'Small Water'],
-  ['Butter Paper S', 'Butter Papper S'],
-  ['Butter Paper L', 'Butter Papper L']
+  // packaging / disposables
+  ['Pizza Box Regular', 'Pizza Box Medium'],
+  ['Food Bags Small', 'T.A Bag Small'],
+  ['Food Bags Large', 'T.A Bag Large'],
+  ['F1', 'F1 Box', 'Fries Box Regular'],
+  ['F2', 'F2 Box', 'Fries Box Large'],
+  ['F1 Led', 'F1 Lid'],
+  ['F2 Led', 'F2 Leds', 'F2 Lid'],
+  ['Butter Paper S', 'Butter Papper S', 'Butter Paper Small'],
+  ['Butter Paper L', 'Butter Papper L', 'Butter Paper Large'],
+  ['Ziper Bag', 'Zipper Bag'],
+  ['Plastic bag', 'Plastic Bag (Shoper)'],
+  ['Napkin Tissue', 'Tissue Coffee'],
+  ['Printer Roll KOT', 'KOT Printer Roll L'],
+  ['Printer Roll Mini', 'KOT Printer Roll S'],
+  ['Gloves Disposable', 'Gloves Dis'],
+  ['Glass Disposable', 'Glass Dis'],
+  // cleaning / misc
+  ['Stapler Pin', 'Stepler Pin', 'Steppler'],
+  ['Solution Tape', 'Sloution Tape'],
+  ['Sponge (Scotch Bright)', 'Spunch (scotch Bright)', 'Scotch Brite', 'Scotch Bright'],
+  ['Soap (Lemon Max Bar)', 'Lemon Max Soap'],
+  ['Handwash', 'Hand Wash Liquid'],
+  ['Head Wiper', 'Head Wizer'],
+  ['Harpic', 'Harpic Cleaner'],
+  ['Bamboo Stick', 'Bambo Stick'],
+  ['Mask', 'Face Mask'],
+  ['Wipe Towel', 'Wipper Towel'],
+  ['Match Box', 'Mach Box'],
+  ['Phenyl', 'phnyle']
 ];
 function ingKey(n) {
-  return String(n == null ? '' : n).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return String(n == null ? '' : n).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/\s*\((?:kg|g|pcs|pca|pc|pt|ml|ltr)\)/g, '')   // "Pickle (g)" == "Pickle"
+    .replace(/[^a-z0-9]/g, '');
 }
 const _ING_CANON = {}, _ING_DISPLAY = {};
 ING_ALIAS_GROUPS.forEach(g => {
@@ -10827,7 +10887,7 @@ async function stkDeactivate(id) {
 }
 
 // ───────────── GRN ─────────────
-// ───────────── IMPORT FROM EXCEL SHEET + LINK CHECK ─────────────
+// ───────────── IMPORT FROM EXCEL SHEET + MERGE DUPLICATES + LINK CHECK ─────────────
 // [name, unit, cost per unit (Rs), stock]   — from the nov 25 closing sheet
 const STK_SEED = [
   ["Pickle", "g", 1.6615, 400.0],
@@ -10860,7 +10920,7 @@ const STK_SEED = [
   ["Mughlai Topping", "g", 1.38, 4140.0],
   ["Chicken Malai", "g", 1.38, 1340.0],
   ["Chapli Patty", "pcs", 81.625, 7.0],
-  ["Seekh Kabab", "g", 0.0208, 4250.0],
+  ["Seekh Kabab", "pcs", 48, 153.0],
   ["Pop Shots", "g", 1.155, 4470.0],
   ["Cheese Set", "g", 1.3167, 33170.0],
   ["Cheese Slice", "pcs", 31.0, 22.0],
@@ -10872,7 +10932,7 @@ const STK_SEED = [
   ["Lui Paste", "g", 1.7391, 1600.0],
   ["Mayonese", "g", 1.4231, 5600.0],
   ["Deep Frying Oil", "g", 1.9048, 16000.0],
-  ["Cream Milk Pack", "g", 0.9783, 860.0],
+  ["Cream Milk Pack", "ml", 0.9783, 860.0],
   ["Butter", "g", 0.8475, 580.0],
   ["Eggs", "pcs", 22.0, 8.0],
   ["Fries", "g", 2.1739, 8270.0],
@@ -10970,78 +11030,135 @@ const STK_SEED = [
   ["Peri Peri Burger Sauce", "g", 1.0753, 440.0],
 ];
 
+// One button does: merge duplicates → repoint recipes → write sheet values (name, unit, cost, stock) → add missing.
 async function stkImportSeed() {
   if (!sb || !isOnline) { showToast('No internet connection', 'error'); return; }
-  const { data: all, error } = await sb.from('pos_ingredients').select('id,name,unit,is_active');
-  if (error) { showToast('Could not read stock list: ' + error.message, 'error'); return; }
-  const byKey = new Map();
-  (all || []).forEach(r => {
-    const k = ingCanon(r.name), cur = byKey.get(k);
-    if (!cur || (cur.is_active === false && r.is_active !== false)) byKey.set(k, r);
+  const [ingR, recR] = await Promise.all([
+    sb.from('pos_ingredients').select('id,name,unit,is_active'),
+    sb.from('item_recipes').select('*')
+  ]);
+  if (ingR.error || recR.error) { showToast('Could not read data: ' + ((ingR.error || recR.error).message), 'error'); return; }
+  const rows = (ingR.data || []).filter(r => r.is_active !== false);
+  const recipes = recR.data || [];
+  const refs = {};
+  recipes.forEach(r => (r.ingredients || []).forEach(i => { if (i && i.ingredient_id) refs[i.ingredient_id] = (refs[i.ingredient_id] || 0) + 1; }));
+
+  // 1) duplicates: same ingredient under several rows → keep the one recipes use most (then the shorter name)
+  const groups = new Map();
+  rows.forEach(r => { const k = ingCanon(r.name); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
+  const remap = {}, losers = [], keepers = new Map();
+  groups.forEach((list, k) => {
+    list.sort((a, b) => (refs[b.id] || 0) - (refs[a.id] || 0) || a.name.length - b.name.length);
+    keepers.set(k, list[0]);
+    list.slice(1).forEach(l => { remap[l.id] = list[0]; losers.push(l); });
   });
+
   const toAdd = [], toUpd = [];
   STK_SEED.forEach(([name, unit, cost, stock]) => {
-    const row = byKey.get(ingCanon(name));
+    const row = keepers.get(ingCanon(name));
     (row ? toUpd : toAdd).push({ name, unit, cost, stock, row });
   });
-  if (!confirm('Import ' + STK_SEED.length + ' items from your Excel sheet?\n\n• New items to create: ' + toAdd.length +
-    '\n• Already in your stock list (matched by name): ' + toUpd.length + '\n\nContinue?')) return;
-  const overwrite = toUpd.length > 0 && confirm('For the ' + toUpd.length + ' items that already exist:\n\n' +
-    'OK = overwrite their unit, cost and stock with the Excel values\nCancel = leave them exactly as they are (only new items are added)');
+  if (!confirm('This will:\n\n• Merge ' + losers.length + ' duplicate stock rows into one each (recipes are repointed automatically)\n' +
+    '• Set name / unit / cost / stock from your Excel sheet on ' + toUpd.length + ' existing items\n' +
+    '• Create ' + toAdd.length + ' items that do not exist yet\n\nContinue?')) return;
+
   const now = new Date().toISOString();
+  showToast('Merging… please wait', 'success');
+
+  // 2) repoint recipes
+  let fixedRecipes = 0;
+  for (const r of recipes) {
+    let changed = false;
+    const ings = (r.ingredients || []).map(i => {
+      const k = i && remap[i.ingredient_id];
+      if (!k) return i;
+      changed = true;
+      return { ...i, ingredient_id: k.id, name: k.name };
+    });
+    if (!changed) continue;
+    const w = await sbWrite('item_recipes', 'upsert',
+      [{ branch: r.branch, item_name: r.item_name, ingredients: ings, updated_at: now }], { onConflict: 'branch,item_name' });
+    if (w && w.error) { showToast('Recipe update failed for ' + r.item_name + ': ' + w.error + ' — stopped, nothing deleted', 'error'); return; }
+    fixedRecipes++;
+  }
+
+  // 3) retire the duplicates
+  for (const l of losers) await sbWrite('pos_ingredients', 'update', { is_active: false, updatedat: now }, { eq: [['id', l.id]] });
+
+  // 4) write sheet values
+  for (const x of toUpd) {
+    await sbWrite('pos_ingredients', 'update',
+      { name: x.name, unit: x.unit, costperunit: x.cost, currentstock: x.stock, is_active: true, updatedat: now },
+      { eq: [['id', x.row.id]] });
+  }
   if (toAdd.length) {
     const res = await sbWrite('pos_ingredients', 'insert', toAdd.map(x => ({
-      id: genId(), name: x.name, unit: x.unit, costperunit: x.cost, currentstock: x.stock,
-      minlevel: 0, is_active: true, updatedat: now })));
-    if (res && res.error) { showToast('Import failed: ' + res.error, 'error'); return; }
+      id: genId(), name: x.name, unit: x.unit, costperunit: x.cost, currentstock: x.stock, minlevel: 0, is_active: true, updatedat: now })));
+    if (res && res.error) { showToast('Creating new items failed: ' + res.error, 'error'); return; }
   }
-  if (overwrite) {
-    for (const x of toUpd) {
-      await sbWrite('pos_ingredients', 'update',
-        { unit: x.unit, costperunit: x.cost, currentstock: x.stock, is_active: true, updatedat: now },
-        { eq: [['id', x.row.id]] });
-    }
-  }
+
   _ingIndex.loadedAt = 0;
   if (typeof loadInvIngredients === 'function') loadInvIngredients();
-  showToast('Imported: ' + toAdd.length + ' new' + (overwrite ? ', ' + toUpd.length + ' updated' : ''), 'success');
+  showToast('Done: ' + losers.length + ' merged, ' + fixedRecipes + ' recipes repointed, ' + toUpd.length + ' updated, ' + toAdd.length + ' created', 'success');
   await stkOpen();
   stkLinkCheck();
 }
 
-// Shows what is NOT linked yet: recipe ingredients with no stock item, unit clashes, and stock items outside your sheet.
+// Report + one-click "create missing items" for recipe ingredients that have no stock item.
 async function stkLinkCheck() {
   if (!sb) return;
   await loadRecipeCache();
   const idx = await ensureIngIndex(true);
-  const noStock = {}, unitBad = {}, usedIds = new Set();
+  const noStock = {}, unitBad = {};
   Object.entries(_recipeCache || {}).forEach(([item, ings]) => (ings || []).forEach(i => {
     if (!i || !i.name || !Number(i.qty)) return;
     const row = resolveIng({ ingredient_id: i.ingredient_id, canon: ingCanon(i.name) }, idx);
-    if (!row) { (noStock[i.name] = noStock[i.name] || []).push(item); return; }
-    usedIds.add(String(row.id));
+    if (!row || row.is_active === false) {
+      const k = ingCanon(i.name);
+      if (!noStock[k]) noStock[k] = { name: i.name, unit: String(i.unit || 'pcs'), items: [] };
+      noStock[k].items.push(item);
+      return;
+    }
     if (!unitsCompatible(i.unit, row.unit)) {
-      const k = i.name + ' — recipe in ' + (i.unit || '?') + ', stock in ' + (row.unit || '?');
+      const k = row.name + ' — recipe in ' + (i.unit || '?') + ', stock in ' + (row.unit || '?');
       (unitBad[k] = unitBad[k] || []).push(item);
     }
   }));
-  const seeded = new Set(STK_SEED.map(s => ingCanon(s[0])));
-  const extra = [...idx.byId.values()].filter(r => r.is_active !== false && !seeded.has(ingCanon(r.name)));
-  const list = (obj, color) => Object.keys(obj).length
-    ? Object.entries(obj).map(([k, v]) => '<div style="padding:4px 0;font-size:12px;"><b style="color:' + color + ';">' + _stkEsc(k) +
-        '</b><span style="color:#555d70;"> — used in ' + _stkEsc(v.slice(0, 4).join(', ')) + (v.length > 4 ? ' +' + (v.length - 4) + ' more' : '') + '</span></div>').join('')
+  window._stkMissing = Object.values(noStock);
+  const row = (title, items, color) => '<div style="padding:4px 0;font-size:12px;"><b style="color:' + color + ';">' + _stkEsc(title) +
+    '</b><span style="color:#555d70;"> — ' + _stkEsc(items.slice(0, 4).join(', ')) + (items.length > 4 ? ' +' + (items.length - 4) + ' more' : '') + '</span></div>';
+  const missHtml = window._stkMissing.length
+    ? window._stkMissing.map(m => row(m.name + ' (' + m.unit + ')', m.items, '#c0392b')).join('')
+    : '<div style="font-size:12px;color:#27ae60;">✓ none — every recipe ingredient is linked</div>';
+  const unitHtml = Object.keys(unitBad).length
+    ? Object.entries(unitBad).map(([k, v]) => row(k, v, '#e67e22')).join('')
     : '<div style="font-size:12px;color:#27ae60;">✓ none</div>';
   const m = document.getElementById('stk-modal');
-  m.innerHTML = '<div style="' + _stkCard + 'width:min(640px,94vw);max-height:88vh;overflow-y:auto;">' +
+  m.innerHTML = '<div style="' + _stkCard + 'width:min(680px,94vw);max-height:88vh;overflow-y:auto;">' +
     '<div style="font-size:15px;font-weight:800;margin-bottom:10px;">🔗 Stock ↔ Recipe link check</div>' +
-    '<div style="font-size:12px;font-weight:800;color:#c0392b;margin:8px 0 4px;">Recipe ingredients with NO matching stock item (these deduct nothing)</div>' + list(noStock, '#c0392b') +
-    '<div style="font-size:12px;font-weight:800;color:#e67e22;margin:12px 0 4px;">Unit clashes (g vs pcs etc.) — fix the recipe unit</div>' + list(unitBad, '#e67e22') +
-    '<div style="font-size:12px;font-weight:800;color:#9aa0b0;margin:12px 0 4px;">Stock items that are NOT in your Excel sheet (' + extra.length + ')</div>' +
-    (extra.length ? '<div style="font-size:12px;color:#9aa0b0;line-height:1.7;">' + extra.map(r => _stkEsc(r.name) + (usedIds.has(String(r.id)) ? ' <span style="color:#e67e22;">(used by a recipe)</span>' : '')).join(' · ') + '</div>' : '<div style="font-size:12px;color:#27ae60;">✓ none</div>') +
-    '<div style="font-size:11px;color:#555d70;margin-top:12px;line-height:1.5;">Fix a red line by adding the recipe\'s name to the matching group in ING_ALIAS_GROUPS (Edit 1), then press 🔗 again. An orange "used by a recipe" item that is really the same thing as a sheet item should be added as an alias too, then removed from the stock list.</div>' +
-    '<div style="display:flex;justify-content:flex-end;margin-top:12px;"><button onclick="stkCloseModal()" style="' + _stkBtn('#242830', '#9aa0b0') + '">Close</button></div></div>';
+    '<div style="font-size:12px;font-weight:800;color:#c0392b;margin:8px 0 4px;">Recipe ingredients with NO stock item (' + window._stkMissing.length + ') — these deduct nothing</div>' + missHtml +
+    (window._stkMissing.length ? '<button onclick="stkCreateMissing()" style="' + _stkBtn('#27ae60') + 'margin-top:8px;">➕ Create these ' + window._stkMissing.length + ' stock items (stock 0, unit from the recipe)</button>' : '') +
+    '<div style="font-size:12px;font-weight:800;color:#e67e22;margin:14px 0 4px;">Unit clashes — fix the recipe unit</div>' + unitHtml +
+    '<div style="display:flex;justify-content:flex-end;margin-top:14px;"><button onclick="stkCloseModal()" style="' + _stkBtn('#242830', '#9aa0b0') + '">Close</button></div></div>';
   m.style.display = 'flex';
 }
+
+async function stkCreateMissing() {
+  const list = window._stkMissing || [];
+  if (!list.length) return;
+  if (!confirm('Create ' + list.length + ' new stock items with stock 0 and cost 0?\n\nYou can set cost and stock afterwards via Stock List / GRN / Physical Count.')) return;
+  const now = new Date().toISOString();
+  const res = await sbWrite('pos_ingredients', 'insert', list.map(x => ({
+    id: genId(), name: x.name, unit: x.unit.toLowerCase() === 'l' ? 'L' : x.unit.toLowerCase(),
+    costperunit: 0, currentstock: 0, minlevel: 0, is_active: true, updatedat: now })));
+  if (res && res.error) { showToast('Failed: ' + res.error, 'error'); return; }
+  _ingIndex.loadedAt = 0;
+  if (typeof loadInvIngredients === 'function') loadInvIngredients();
+  showToast(list.length + ' stock items created', 'success');
+  await stkOpen();
+  stkLinkCheck();
+}
+
 function _stkGrnHTML() {
   const rows = _stk.grn.slice(0, 60);
   let h = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
