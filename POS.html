@@ -813,8 +813,9 @@ img,canvas,video{max-width:100%}
       <button class="anav-btn active" onclick="showATab('aoverview')">📈 Overview</button>
       <button class="anav-btn" onclick="showATab('aitems')">🔍 Item Search</button>
       <button class="anav-btn" onclick="showATab('ahistory')">📅 History</button>
-      <button class="anav-btn" onclick="showATab('ainventory')">🧪 Ingredients</button>
+      <button class="anav-btn" onclick="showATab('ainventory')">🧪 Recipes</button>
       <button class="anav-btn" onclick="showATab('aconsumption')">📦 Consumption</button>
+      <button class="anav-btn" onclick="showATab('astock')">🏬 Inventory</button>
       <div style="margin-left:auto;display:flex;align-items:center;gap:10px;">
         <input type="datetime-local" step="60" id="a-date-from" onchange="syncDateRangeFromInputs('a-date-from','a-date-to')" style="background:#242830;border:1px solid rgba(255,255,255,0.07);border-radius:8px;padding:6px 10px;color:#f0f0f0;font-family:'Outfit',sans-serif;font-size:12px;outline:none;">
         <span style="color:#555d70;font-size:12px;">to</span>
@@ -948,6 +949,12 @@ img,canvas,video{max-width:100%}
           <div id="a-recipes-list" style="max-height:580px;overflow-y:auto;"></div>
         </div>
       </div>
+    </div>
+
+    <!-- STOCK TAB -->
+    <div id="astock" style="display:none;padding:18px;">
+      <div id="astock-body"></div>
+      <div id="stk-modal" onclick="if(event.target===this)stkCloseModal()" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:9000;align-items:center;justify-content:center;"></div>
     </div>
 
     <!-- CONSUMPTION TAB -->
@@ -2380,22 +2387,40 @@ function convertQtyToUnit(qty, fromUnit, toUnit) {
 // Only groups you confirmed as the SAME item are listed here.
 // (Peri Peri Burger Sauce is deliberately NOT merged with Peri Peri Sauce.)
 const ING_ALIAS_GROUPS = [
-  ['Flour Maida', 'Maida', 'White Flour'],
-  ['Chicken Fajita', 'Fajita', 'Fajita Chicken'],
-  ['Bonfire Sauce', 'BonFire Sauce', 'Bonefire Sauce'],
+  // ── your original groups (extended with the Excel spellings) ──
+  ['Flour Maida', 'Maida', 'White Flour', 'Flour (Atta)', 'Flor (Atta)', 'Atta', 'Flour Atta'],
+  ['Chicken Fajita', 'Fajita', 'Fajita Chicken', 'Fajita Topping'],
+  ['Bonfire Sauce', 'BonFire Sauce', 'Bonefire Sauce', 'Bone Fire', 'Bone Fire Sauce'],
   ['Chili Mayo Sauce', 'Chilli Mayo Sauce', 'Chili Mayo', 'Chilli Mayo'],
   ['Peri Peri Sauce', 'Peri-Peri Sauce', 'Peri Peri Pizza'],
   ['Jalapeno', 'Jalapeños', 'Jalapenos'],
-  ['Olives', 'Black Olives'],
-  ['Cucumber', 'Cuccumber'],
-  ['Iceberg', 'Ice Berg'],
+  ['Olives', 'Black Olives', 'Black Olive'],
+  ['Cucumber', 'Cuccumber', 'Cuccmber'],
+  ['Iceberg', 'Ice Berg', 'Ice Burg'],
   ['Mexican Burger Sauce', 'Mexican Sauce'],
-  ['Chicken Malai', 'Malai'],
-  ['Tomato', 'Tomato Slice'],
+  ['Chicken Malai', 'Malai', 'Malai Topping', 'Malai Chicken'],
+  ['Tomato', 'Tomato Slice', 'Tomatto'],
   ['Seekh Kabab', 'Kabab'],
-  ['Boneless Thigh Fillet', 'Zinger Fillet', 'Bonless Thigh Zinger'],
-  ['Hot Shots', 'Chicken Pop Shots'],
-  ['Coke 1.5L', 'Coke 1.5']
+  ['Boneless Thigh Fillet', 'Zinger Fillet', 'Bonless Thigh Zinger', 'Zinger Boneless'],
+  ['Hot Shots', 'Chicken Pop Shots', 'Hot Shot'],
+  ['Coke 1.5L', 'Coke 1.5', '1.5 Ltr coke', 'Coke 1.5 Liter'],
+  // ── new: spelling / naming differences between recipes, POS menu and your sheet ──
+  ['Chippotle Sauce', 'Chipotle Sauce'],
+  ['Steak Merrination', 'Steak Marination'],
+  ['Red Marrination', 'Red Marination'],
+  ['Fetusine Alfredo', 'Fettuccine Alfredo', 'Fettuccine'],
+  ['Elbow Macrroni', 'Elbow Macaroni', 'Macaroni'],
+  ['Mayonese', 'Mayonnaise'],
+  ['Bread Crums', 'Bread Crumbs'],
+  ['Tobasco', 'Tobassco', 'Tabasco'],
+  ['Eggs', 'Egg'],
+  ['Coke 1 Liter', 'Coca Cola 1 Liter', 'Coke Liter'],
+  ['Coke Buddy', 'Coke Buddy 345 ml'],
+  ['Sprite Buddy', 'Sprite Buddy 345 ml'],
+  ['Water Large', 'Large water'],
+  ['Water Small', 'Small Water'],
+  ['Butter Paper S', 'Butter Papper S'],
+  ['Butter Paper L', 'Butter Papper L']
 ];
 function ingKey(n) {
   return String(n == null ? '' : n).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -10646,6 +10671,608 @@ async function loadInvIngredients() {
   _invIngredients = (data || []).filter(i => i.is_active !== false);
 }
 
+// ══════════════════════════════════════════════════════════════
+// STOCK / INVENTORY  (Analytics → 🏬 Stock)
+//   • Ingredients  — master list in pos_ingredients (same list the POS deducts from)
+//   • GRN          — goods received: adds stock + weighted-average cost
+//   • Closing      — daily sheet: Opening + GRN − POS used = Expected, you type Physical
+// Tables: pos_ingredients (existing), pos_grn, pos_grn_items, pos_closing, pos_closing_items
+// ══════════════════════════════════════════════════════════════
+let _stk = { ing: [], grn: [], grnItems: [], closing: [], closingItems: [], view: 'ing', q: '' };
+const _stkEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const _stkN = (v, d = 0) => { const n = parseFloat(v); return isNaN(n) ? d : n; };
+const _stkF = (n, dp = 2) => (Math.round(_stkN(n) * Math.pow(10, dp)) / Math.pow(10, dp)).toLocaleString('en-PK', { maximumFractionDigits: dp });
+const _stkRs = n => 'Rs ' + Math.round(_stkN(n)).toLocaleString('en-PK');
+const _stkInp = 'background:#242830;border:1px solid rgba(255,255,255,0.1);border-radius:8px;padding:8px 10px;color:#f0f0f0;font-family:\'Outfit\',sans-serif;font-size:13px;outline:none;';
+const _stkBtn = (bg, fg) => `padding:8px 16px;border-radius:8px;background:${bg};color:${fg || '#fff'};border:none;font-family:'Outfit',sans-serif;font-size:12px;font-weight:800;cursor:pointer;`;
+const _stkCard = 'background:#1c1f27;border:1px solid rgba(255,255,255,0.07);border-radius:12px;padding:14px 16px;';
+const _stkTh = 'text-align:left;padding:8px 10px;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:#555d70;font-weight:800;border-bottom:1px solid rgba(255,255,255,0.07);white-space:nowrap;';
+const _stkTd = 'padding:8px 10px;font-size:13px;border-bottom:1px solid rgba(255,255,255,0.04);';
+const _STK_UNITS = ['kg', 'g', 'L', 'ml', 'pcs', 'pack', 'dozen'];
+
+function _stkSetupMsg(e) {
+  return '<div style="' + _stkCard + 'color:#e67e22;font-size:13px;line-height:1.6;">⚠ ' + _stkEsc(e && e.message || e) +
+    '<br>Run the Stock SQL (stock_setup.sql) once in Supabase → SQL Editor, then press ↻ again.</div>';
+}
+
+async function stkOpen() {
+  const body = document.getElementById('astock-body');
+  if (!body) return;
+  body.innerHTML = '<div style="text-align:center;padding:30px;color:#555d70;font-size:13px;">Loading stock…</div>';
+  await stkLoad();
+  stkRender();
+}
+
+async function stkLoad() {
+  if (!sb) return;
+  const br = activeBranch;
+  try {
+    const [ing, grn, gi, cl, ci] = await Promise.all([
+      sb.from('pos_ingredients').select('*').order('name'),
+      sb.from('pos_grn').select('*').eq('branch', br).order('bizday', { ascending: false }).limit(300),
+      sb.from('pos_grn_items').select('*').eq('branch', br).order('created_at', { ascending: false }).limit(3000),
+      sb.from('pos_closing').select('*').eq('branch', br).order('bizday', { ascending: false }).limit(120),
+      sb.from('pos_closing_items').select('*').eq('branch', br).order('created_at', { ascending: false }).limit(6000)
+    ]);
+    _stk.err = ing.error || grn.error || gi.error || cl.error || ci.error || null;
+    _stk.ing = (ing.data || []).filter(i => i.is_active !== false);
+    _stk.grn = grn.data || []; _stk.grnItems = gi.data || [];
+    _stk.closing = cl.data || []; _stk.closingItems = ci.data || [];
+  } catch (e) { _stk.err = e; }
+}
+
+function stkView(v) { _stk.view = v; stkRender(); }
+
+function stkRender() {
+  const body = document.getElementById('astock-body');
+  if (!body) return;
+  if (_stk.err) { body.innerHTML = _stkSetupMsg(_stk.err); return; }
+  const tabs = [['ing', '📦 Stock List'], ['grn', '📥 GRN (Goods Received)'], ['close', '📋 Physical Count'], ['hist', '🗂 Count History']];
+  let html = '<div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;align-items:center;">' +
+    tabs.map(t => `<button onclick="stkView('${t[0]}')" style="${_stkBtn(_stk.view === t[0] ? '#c0392b' : '#242830', _stk.view === t[0] ? '#fff' : '#9aa0b0')}">${t[1]}</button>`).join('') +
+    `<button onclick="stkOpen()" style="${_stkBtn('#242830', '#9aa0b0')}margin-left:auto;">↻ Refresh</button></div>`;
+  if (_stk.view === 'ing') html += _stkIngHTML();
+  else if (_stk.view === 'grn') html += _stkGrnHTML();
+  else if (_stk.view === 'close') html += _stkCloseHTML();
+  else html += _stkHistHTML();
+  body.innerHTML = html;
+  if (_stk.view === 'close') stkCloseLoadPOS();
+}
+
+// ───────────── STOCK (ingredients) ─────────────
+function _stkStatus(i) {
+  const s = _stkN(i.currentstock), m = _stkN(i.minlevel);
+  if (s <= 0) return ['Out', '#c0392b'];
+  if (m > 0 && s <= m) return ['Low', '#e67e22'];
+  return ['OK', '#27ae60'];
+}
+function _stkIngHTML() {
+  const low = _stk.ing.filter(i => _stkStatus(i)[0] !== 'OK').length;
+  const val = _stk.ing.reduce((s, i) => s + Math.max(0, _stkN(i.currentstock)) * _stkN(i.costperunit), 0);
+  let h = `<div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
+    <div style="${_stkCard}min-width:140px;"><div style="font-size:10px;color:#555d70;font-weight:800;letter-spacing:1px;">ITEMS</div><div style="font-size:20px;font-weight:800;">${_stk.ing.length}</div></div>
+    <div style="${_stkCard}min-width:140px;"><div style="font-size:10px;color:#555d70;font-weight:800;letter-spacing:1px;">LOW / OUT</div><div style="font-size:20px;font-weight:800;color:${low ? '#e67e22' : '#27ae60'};">${low}</div></div>
+    <div style="${_stkCard}min-width:140px;"><div style="font-size:10px;color:#555d70;font-weight:800;letter-spacing:1px;">STOCK VALUE</div><div style="font-size:20px;font-weight:800;">${_stkRs(val)}</div></div>
+    <div style="margin-left:auto;display:flex;gap:8px;align-items:center;">
+      <input placeholder="Search…" value="${_stkEsc(_stk.q)}" oninput="_stk.q=this.value;stkIngTable()" style="${_stkInp}width:160px;">
+      <button onclick="stkEditIng('')" style="${_stkBtn('#27ae60')}">+ Ingredient</button>
+      <button onclick="stkImportSeed()" style="${_stkBtn('#2980b9')}">📥 Import from Excel</button>
+      <button onclick="stkLinkCheck()" style="${_stkBtn('#8e44ad')}">🔗 Check links</button></div></div>`;
+  return h + '<div id="stk-ing-tbl">' + _stkIngTableHTML() + '</div>';
+}
+function stkIngTable() { const el = document.getElementById('stk-ing-tbl'); if (el) el.innerHTML = _stkIngTableHTML(); }
+function _stkIngTableHTML() {
+  const q = (_stk.q || '').toLowerCase();
+  const list = _stk.ing.filter(i => !q || String(i.name).toLowerCase().includes(q));
+  let h = '<div style="' + _stkCard + 'padding:0;overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><tr>' +
+    ['Ingredient', 'Unit', 'In stock', 'Min level', 'Cost / unit (Rs)', 'Stock value', 'Status', ''].map(x => `<th style="${_stkTh}">${x}</th>`).join('') + '</tr>';
+  list.forEach(i => {
+    const st = _stkStatus(i);
+    h += `<tr><td style="${_stkTd}font-weight:700;">${_stkEsc(i.name)}</td><td style="${_stkTd}color:#9aa0b0;">${_stkEsc(i.unit)}</td>
+      <td style="${_stkTd}font-weight:800;">${_stkF(i.currentstock, 3)}</td><td style="${_stkTd}color:#9aa0b0;">${_stkF(i.minlevel, 3)}</td>
+      <td style="${_stkTd}">${_stkF(i.costperunit)}</td><td style="${_stkTd}">${_stkRs(_stkN(i.currentstock) * _stkN(i.costperunit))}</td>
+      <td style="${_stkTd}"><span style="padding:2px 9px;border-radius:10px;font-size:11px;font-weight:800;background:${st[1]}22;color:${st[1]};">${st[0]}</span></td>
+      <td style="${_stkTd}text-align:right;"><button onclick="stkEditIng('${_stkEsc(i.id)}')" style="${_stkBtn('#242830', '#9aa0b0')}padding:4px 10px;">Edit</button></td></tr>`;
+  });
+  if (!list.length) h += `<tr><td colspan="8" style="${_stkTd}text-align:center;color:#555d70;">No ingredients. Click "+ Ingredient".</td></tr>`;
+  return h + '</table></div>';
+}
+
+function _stkLbl(t, inner) { return `<label style="display:block;"><span style="display:block;font-size:11px;font-weight:700;color:#9aa0b0;margin-bottom:4px;">${t}</span>${inner}</label>`; }
+function stkEditIng(id) {
+  const i = _stk.ing.find(x => String(x.id) === String(id)) || {};
+  const m = document.getElementById('stk-modal');
+  m.innerHTML = `<div style="${_stkCard}width:min(420px,92vw);">
+    <div style="font-size:15px;font-weight:800;margin-bottom:12px;">${id ? 'Edit' : 'Add'} Ingredient</div>
+    <div style="display:grid;gap:10px;">
+      ${_stkLbl('Ingredient name', `<input id="stk-i-name" placeholder="e.g. Mozzarella Cheese" value="${_stkEsc(i.name || '')}" style="${_stkInp}width:100%;box-sizing:border-box;">`)}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        ${_stkLbl('Unit of measure', `<select id="stk-i-unit" style="${_stkInp}width:100%;box-sizing:border-box;">${_STK_UNITS.map(u => `<option ${String(i.unit || 'kg') === u ? 'selected' : ''}>${u}</option>`).join('')}</select>`)}
+        ${_stkLbl('Cost per unit (Rs)', `<input id="stk-i-cost" type="number" step="any" min="0" placeholder="0" value="${i.costperunit != null ? i.costperunit : ''}" style="${_stkInp}width:100%;box-sizing:border-box;">`)}
+        ${_stkLbl('Current stock (in unit above)', `<input id="stk-i-stock" type="number" step="any" min="0" placeholder="0" value="${i.currentstock != null ? i.currentstock : ''}" style="${_stkInp}width:100%;box-sizing:border-box;">`)}
+        ${_stkLbl('Low-stock alert at', `<input id="stk-i-min" type="number" step="any" min="0" placeholder="0 = no alert" value="${i.minlevel != null ? i.minlevel : ''}" style="${_stkInp}width:100%;box-sizing:border-box;">`)}
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end;">
+      ${id ? `<button onclick="stkDeactivate('${_stkEsc(id)}')" style="${_stkBtn('rgba(192,57,43,0.15)', '#c0392b')}margin-right:auto;">Remove</button>` : ''}
+      <button onclick="stkCloseModal()" style="${_stkBtn('#242830', '#9aa0b0')}">Cancel</button>
+      <button onclick="stkSaveIng('${_stkEsc(id)}')" style="${_stkBtn('#27ae60')}">Save</button></div></div>`;
+  m.style.display = 'flex';
+}
+function stkCloseModal() { document.getElementById('stk-modal').style.display = 'none'; }
+
+async function stkSaveIng(id) {
+  const name = document.getElementById('stk-i-name').value.trim();
+  if (!name) { showToast('Name required', 'error'); return; }
+  const rec = {
+    name, unit: document.getElementById('stk-i-unit').value,
+    costperunit: _stkN(document.getElementById('stk-i-cost').value),
+    currentstock: _stkN(document.getElementById('stk-i-stock').value),
+    minlevel: _stkN(document.getElementById('stk-i-min').value),
+    is_active: true, updatedat: new Date().toISOString()
+  };
+  let res;
+  if (id) res = await sbWrite('pos_ingredients', 'update', rec, { eq: [['id', id]] });
+  else { rec.id = genId(); res = await sbWrite('pos_ingredients', 'insert', [rec]); }
+  if (res.error) { showToast('Save failed: ' + res.error, 'error'); return; }
+  stkCloseModal(); showToast('Saved');
+  if (typeof loadInvIngredients === 'function') loadInvIngredients();
+  stkOpen();
+}
+async function stkDeactivate(id) {
+  if (!confirm('Remove this ingredient from stock lists? (History is kept. Recipes using it will stop deducting.)')) return;
+  const res = await sbWrite('pos_ingredients', 'update', { is_active: false }, { eq: [['id', id]] });
+  if (res.error) { showToast('Failed: ' + res.error, 'error'); return; }
+  stkCloseModal(); if (typeof loadInvIngredients === 'function') loadInvIngredients(); stkOpen();
+}
+
+// ───────────── GRN ─────────────
+// ───────────── IMPORT FROM EXCEL SHEET + LINK CHECK ─────────────
+// [name, unit, cost per unit (Rs), stock]   — from the nov 25 closing sheet
+const STK_SEED = [
+  ["Pickle", "g", 1.6615, 400.0],
+  ["Oil Simple", "g", 0.6, 3600.0],
+  ["Olpers Milk", "g", 0.35, 2190.0],
+  ["Olives", "g", 1.72, 2440.0],
+  ["Sausage", "g", 0.0, 440.0],
+  ["Dough", "g", 0.0, 0.0],
+  ["Chippotle Sauce", "g", 0.82, 3010.0],
+  ["BBQ Sauce", "g", 1.59, 2000.0],
+  ["Special Sauce", "g", 1.0, 5610.0],
+  ["Chilli Mayo Sauce", "g", 0.97, 2900.0],
+  ["Mexican Burger Sauce", "g", 0.84, 4320.0],
+  ["Steak Merrination", "g", 1.5, 290.0],
+  ["Blend", "g", 1.3636, 2750.0],
+  ["Peri Peri Sauce", "g", 0.75, 9360.0],
+  ["Creamy Sauce", "g", 0.93, 6000.0],
+  ["Bonfire Sauce", "g", 0.84, 7740.0],
+  ["Red Mild", "g", 1.8, 240.0],
+  ["Red Marrination", "g", 0.0, 1430.0],
+  ["Boneless Thigh Fillet", "pcs", 109.8, 21.0],
+  ["Wings", "pcs", 24.3, 212.0],
+  ["Chicken Patty", "pcs", 69.8571, 24.0],
+  ["Nuggets", "pcs", 21.7333, 48.0],
+  ["Hot Shots", "g", 1.115, 2430.0],
+  ["Steak Fillet", "pcs", 150.0, 9.0],
+  ["Burger Fillet", "g", 12.3889, 2690.0],
+  ["Tikka Topping", "g", 1.38, 6830.0],
+  ["Chicken Fajita", "g", 1.38, 3450.0],
+  ["Mughlai Topping", "g", 1.38, 4140.0],
+  ["Chicken Malai", "g", 1.38, 1340.0],
+  ["Chapli Patty", "pcs", 81.625, 7.0],
+  ["Seekh Kabab", "g", 0.0208, 4250.0],
+  ["Pop Shots", "g", 1.155, 4470.0],
+  ["Cheese Set", "g", 1.3167, 33170.0],
+  ["Cheese Slice", "pcs", 31.0, 22.0],
+  ["Potato Bun", "pcs", 55.0, 26.0],
+  ["Black Seed Bun", "pcs", 46.0, 7.0],
+  ["Tortila Bread", "pcs", 42.0, 11.0],
+  ["Sandwitch Bread", "pcs", 25.0, 36.0],
+  ["Dawn Paratha", "pcs", 1.0, 27.0],
+  ["Lui Paste", "g", 1.7391, 1600.0],
+  ["Mayonese", "g", 1.4231, 5600.0],
+  ["Deep Frying Oil", "g", 1.9048, 16000.0],
+  ["Cream Milk Pack", "g", 0.9783, 860.0],
+  ["Butter", "g", 0.8475, 580.0],
+  ["Eggs", "pcs", 22.0, 8.0],
+  ["Fries", "g", 2.1739, 8270.0],
+  ["Jalapeno", "g", 0.9375, 1400.0],
+  ["Mushrooms", "g", 0.4651, 1100.0],
+  ["Fetusine Alfredo", "g", 0.6944, 2600.0],
+  ["Elbow Macrroni", "g", 0.28, 4120.0],
+  ["Salt", "g", 0.1, 0.0],
+  ["Red Chilli Powder", "g", 1.1274, 160.0],
+  ["White Pepper", "g", 1.1274, 100.0],
+  ["Crushed Red Chilli", "g", 4.2, 220.0],
+  ["Black Pepper", "g", 1.95, 100.0],
+  ["Chicken Powder", "g", 0.5618, 200.0],
+  ["Oregano", "g", 1.2821, 390.0],
+  ["Tea For Staff", "g", 0.5319, 290.0],
+  ["Sugar", "g", 0.15, 1200.0],
+  ["Bread Crums", "g", 1.1765, 2000.0],
+  ["Tobasco", "ml", 0.0833, 50.0],
+  ["Flour Maida", "g", 1.6, 31330.0],
+  ["Subi Jali", "pcs", 45.0, 2.0],
+  ["Sponge (Scotch Bright)", "pcs", 45.0, 3.0],
+  ["Vim Liquid", "pcs", 175.0, 1.0],
+  ["Soap (Lemon Max Bar)", "pcs", 90.0, 2.0],
+  ["Bin Liner Front", "pcs", 2.0833, 700.0],
+  ["Bin Liner Kitchen", "pcs", 1.0, 800.0],
+  ["Wipe Towel", "pcs", 1.0, 1.0],
+  ["Duster", "pcs", 1.0, 0.0],
+  ["Cling Fling", "pcs", 980.0, 2.0],
+  ["Taar Brush", "pcs", 1.0, 0.0],
+  ["Handwash", "ml", 1.0, 9500.0],
+  ["Mask", "pcs", 1.0, 1.0],
+  ["Bamboo Stick", "pcs", 1.0, 3.0],
+  ["Head Wiper", "pcs", 1.8, 2.0],
+  ["Phenyl", "pcs", 1.0, 0.0],
+  ["Glint", "pcs", 1.0, 0.0],
+  ["Glass Cleaner", "pcs", 1.0, 0.0],
+  ["Harpic", "pcs", 1.0, 0.0],
+  ["Surf", "pcs", 50.0, 1.0],
+  ["Coke 1 Liter", "pcs", 125.8333, 44.0],
+  ["Sprite 1 Liter", "pcs", 125.8333, 2.0],
+  ["Coke Buddy", "pcs", 65.4167, 116.0],
+  ["Sprite Buddy", "pcs", 65.4167, 23.0],
+  ["Water Large", "pcs", 67.0, 18.0],
+  ["Water Small", "pcs", 40.25, 5.0],
+  ["Coke 1.5L", "pcs", 172.5, 19.0],
+  ["Pizza Box Small", "pcs", 22.0, 114.0],
+  ["Pizza Box Regular", "pcs", 32.0, 98.0],
+  ["Pizza Box Large", "pcs", 42.0, 134.0],
+  ["Food Bags Small", "pcs", 10.0, 95.0],
+  ["Food Bags Large", "pcs", 15.0, 67.0],
+  ["Burger Box", "pcs", 35.0, 0.0],
+  ["Burger Bucket", "pcs", 1.0, 0.0],
+  ["Ketchup Sachet", "pcs", 3.9, 411.0],
+  ["Chili Garlic Sachet", "pcs", 3.9, 403.0],
+  ["Chili Garlic 4L", "g", 3.1008, 4000.0],
+  ["Ketchup 4L", "g", 3.1008, 4000.0],
+  ["Ketchup Shesha Bottle", "pcs", 280.0, 22.0],
+  ["Plates", "pcs", 1.0, 71.0],
+  ["F1", "pcs", 11.0, 90.0],
+  ["F2", "pcs", 22.0, 940.0],
+  ["F1 Led", "pcs", 1.0204, 60.0],
+  ["F2 Led", "pcs", 1.385, 174.0],
+  ["Dip Sauce", "pcs", 3.8, 150.0],
+  ["Butter Paper Local", "pcs", 1.0, 550.0],
+  ["Butter Paper S", "pcs", 0.7299, 0.0],
+  ["Butter Paper L", "pcs", 0.5516, 33.0],
+  ["Fork", "pcs", 0.8333, 283.0],
+  ["Spoon", "pcs", 1.0, 0.0],
+  ["Pizza Table", "pcs", 2.8, 267.0],
+  ["Napkin Tissue", "pcs", 1.5, 700.0],
+  ["Chef Tissue Roll", "pcs", 1250.0, 0.0],
+  ["Hygiene Tissue", "pcs", 170.0, 4.0],
+  ["Toilet Tissue", "pcs", 128.0, 5.0],
+  ["M.R.D Tag", "pcs", 1.0, 0.0],
+  ["Gloves Disposable", "pcs", 1.0, 0.0],
+  ["Ball Pen", "pcs", 1.0, 0.0],
+  ["Stapler Pin", "pcs", 70.0, 4.0],
+  ["Solution Tape", "pcs", 90.0, 3.0],
+  ["Printer Roll KOT", "pcs", 200.0, 15.0],
+  ["Printer Roll Mini", "pcs", 90.0, 18.0],
+  ["Ziper Bag", "pcs", 1.08, 725.0],
+  ["Plastic bag", "pcs", 1.3158, 800.0],
+  ["Glass Disposable", "pcs", 1.0, 360.0],
+  ["AIR FRESHNER", "pcs", 240.0, 0.0],
+  ["Iceberg", "g", 1.0, 1930.0],
+  ["Cucumber", "g", 1.0, 0.0],
+  ["Onion", "g", 1.0, 1760.0],
+  ["Tomato", "g", 1.0, 1330.0],
+  ["Capsicum", "g", 1.0, 0.0],
+  ["Garlic Cloves", "g", 1.0, 20.0],
+  ["Lemon", "g", 1.0, 0.0],
+  ["Carrot", "g", 1.0, 0.0],
+  ["Honey", "g", 1.0, 30.0],
+  ["Match Box", "pcs", 50.0, 4.0],
+  ["Peri Peri Burger Sauce", "g", 1.0753, 440.0],
+];
+
+async function stkImportSeed() {
+  if (!sb || !isOnline) { showToast('No internet connection', 'error'); return; }
+  const { data: all, error } = await sb.from('pos_ingredients').select('id,name,unit,is_active');
+  if (error) { showToast('Could not read stock list: ' + error.message, 'error'); return; }
+  const byKey = new Map();
+  (all || []).forEach(r => {
+    const k = ingCanon(r.name), cur = byKey.get(k);
+    if (!cur || (cur.is_active === false && r.is_active !== false)) byKey.set(k, r);
+  });
+  const toAdd = [], toUpd = [];
+  STK_SEED.forEach(([name, unit, cost, stock]) => {
+    const row = byKey.get(ingCanon(name));
+    (row ? toUpd : toAdd).push({ name, unit, cost, stock, row });
+  });
+  if (!confirm('Import ' + STK_SEED.length + ' items from your Excel sheet?\n\n• New items to create: ' + toAdd.length +
+    '\n• Already in your stock list (matched by name): ' + toUpd.length + '\n\nContinue?')) return;
+  const overwrite = toUpd.length > 0 && confirm('For the ' + toUpd.length + ' items that already exist:\n\n' +
+    'OK = overwrite their unit, cost and stock with the Excel values\nCancel = leave them exactly as they are (only new items are added)');
+  const now = new Date().toISOString();
+  if (toAdd.length) {
+    const res = await sbWrite('pos_ingredients', 'insert', toAdd.map(x => ({
+      id: genId(), name: x.name, unit: x.unit, costperunit: x.cost, currentstock: x.stock,
+      minlevel: 0, is_active: true, updatedat: now })));
+    if (res && res.error) { showToast('Import failed: ' + res.error, 'error'); return; }
+  }
+  if (overwrite) {
+    for (const x of toUpd) {
+      await sbWrite('pos_ingredients', 'update',
+        { unit: x.unit, costperunit: x.cost, currentstock: x.stock, is_active: true, updatedat: now },
+        { eq: [['id', x.row.id]] });
+    }
+  }
+  _ingIndex.loadedAt = 0;
+  if (typeof loadInvIngredients === 'function') loadInvIngredients();
+  showToast('Imported: ' + toAdd.length + ' new' + (overwrite ? ', ' + toUpd.length + ' updated' : ''), 'success');
+  await stkOpen();
+  stkLinkCheck();
+}
+
+// Shows what is NOT linked yet: recipe ingredients with no stock item, unit clashes, and stock items outside your sheet.
+async function stkLinkCheck() {
+  if (!sb) return;
+  await loadRecipeCache();
+  const idx = await ensureIngIndex(true);
+  const noStock = {}, unitBad = {}, usedIds = new Set();
+  Object.entries(_recipeCache || {}).forEach(([item, ings]) => (ings || []).forEach(i => {
+    if (!i || !i.name || !Number(i.qty)) return;
+    const row = resolveIng({ ingredient_id: i.ingredient_id, canon: ingCanon(i.name) }, idx);
+    if (!row) { (noStock[i.name] = noStock[i.name] || []).push(item); return; }
+    usedIds.add(String(row.id));
+    if (!unitsCompatible(i.unit, row.unit)) {
+      const k = i.name + ' — recipe in ' + (i.unit || '?') + ', stock in ' + (row.unit || '?');
+      (unitBad[k] = unitBad[k] || []).push(item);
+    }
+  }));
+  const seeded = new Set(STK_SEED.map(s => ingCanon(s[0])));
+  const extra = [...idx.byId.values()].filter(r => r.is_active !== false && !seeded.has(ingCanon(r.name)));
+  const list = (obj, color) => Object.keys(obj).length
+    ? Object.entries(obj).map(([k, v]) => '<div style="padding:4px 0;font-size:12px;"><b style="color:' + color + ';">' + _stkEsc(k) +
+        '</b><span style="color:#555d70;"> — used in ' + _stkEsc(v.slice(0, 4).join(', ')) + (v.length > 4 ? ' +' + (v.length - 4) + ' more' : '') + '</span></div>').join('')
+    : '<div style="font-size:12px;color:#27ae60;">✓ none</div>';
+  const m = document.getElementById('stk-modal');
+  m.innerHTML = '<div style="' + _stkCard + 'width:min(640px,94vw);max-height:88vh;overflow-y:auto;">' +
+    '<div style="font-size:15px;font-weight:800;margin-bottom:10px;">🔗 Stock ↔ Recipe link check</div>' +
+    '<div style="font-size:12px;font-weight:800;color:#c0392b;margin:8px 0 4px;">Recipe ingredients with NO matching stock item (these deduct nothing)</div>' + list(noStock, '#c0392b') +
+    '<div style="font-size:12px;font-weight:800;color:#e67e22;margin:12px 0 4px;">Unit clashes (g vs pcs etc.) — fix the recipe unit</div>' + list(unitBad, '#e67e22') +
+    '<div style="font-size:12px;font-weight:800;color:#9aa0b0;margin:12px 0 4px;">Stock items that are NOT in your Excel sheet (' + extra.length + ')</div>' +
+    (extra.length ? '<div style="font-size:12px;color:#9aa0b0;line-height:1.7;">' + extra.map(r => _stkEsc(r.name) + (usedIds.has(String(r.id)) ? ' <span style="color:#e67e22;">(used by a recipe)</span>' : '')).join(' · ') + '</div>' : '<div style="font-size:12px;color:#27ae60;">✓ none</div>') +
+    '<div style="font-size:11px;color:#555d70;margin-top:12px;line-height:1.5;">Fix a red line by adding the recipe\'s name to the matching group in ING_ALIAS_GROUPS (Edit 1), then press 🔗 again. An orange "used by a recipe" item that is really the same thing as a sheet item should be added as an alias too, then removed from the stock list.</div>' +
+    '<div style="display:flex;justify-content:flex-end;margin-top:12px;"><button onclick="stkCloseModal()" style="' + _stkBtn('#242830', '#9aa0b0') + '">Close</button></div></div>';
+  m.style.display = 'flex';
+}
+function _stkGrnHTML() {
+  const rows = _stk.grn.slice(0, 60);
+  let h = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+    <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:1px;">📥 Goods Received (GRN)</div>
+    <button onclick="stkGrnNew()" style="${_stkBtn('#27ae60')}">+ New GRN</button></div>`;
+  h += '<div style="' + _stkCard + 'padding:0;overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><tr>' +
+    ['Date', 'Supplier', 'Invoice', 'Items', 'Total', ''].map(x => `<th style="${_stkTh}">${x}</th>`).join('') + '</tr>';
+  rows.forEach(g => {
+    const its = _stk.grnItems.filter(i => i.grn_id === g.id);
+    h += `<tr><td style="${_stkTd}">${_stkEsc(g.bizday)}</td><td style="${_stkTd}font-weight:700;">${_stkEsc(g.supplier)}</td>
+      <td style="${_stkTd}color:#9aa0b0;">${_stkEsc(g.invoiceno || '')}</td>
+      <td style="${_stkTd}color:#9aa0b0;font-size:12px;">${its.map(i => _stkEsc(i.itemname) + ' ' + _stkF(i.qty, 3) + _stkEsc(i.unit)).join(', ')}</td>
+      <td style="${_stkTd}font-weight:800;">${_stkRs(g.grandtotal)}</td>
+      <td style="${_stkTd}text-align:right;"><button onclick="stkGrnDelete('${_stkEsc(g.id)}')" style="${_stkBtn('rgba(192,57,43,0.15)', '#c0392b')}padding:4px 10px;">Delete</button></td></tr>`;
+  });
+  if (!rows.length) h += `<tr><td colspan="6" style="${_stkTd}text-align:center;color:#555d70;">No GRNs yet.</td></tr>`;
+  return h + '</table></div>';
+}
+
+function stkGrnNew() {
+  const m = document.getElementById('stk-modal');
+  m.innerHTML = `<div style="${_stkCard}width:min(720px,95vw);max-height:90vh;overflow-y:auto;">
+    <div style="font-size:15px;font-weight:800;margin-bottom:12px;">New GRN</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px;">
+      <input id="stk-g-date" type="date" value="${todayKey()}" style="${_stkInp}">
+      <input id="stk-g-sup" placeholder="Supplier" style="${_stkInp}">
+      <input id="stk-g-inv" placeholder="Invoice no (optional)" style="${_stkInp}"></div>
+    <div id="stk-g-rows"></div>
+    <button onclick="stkGrnAddRow()" style="${_stkBtn('#242830', '#27ae60')}margin-top:6px;">+ Add line</button>
+    <div style="margin-top:12px;display:flex;align-items:center;gap:8px;">
+      <div id="stk-g-total" style="font-weight:800;font-size:14px;">Total: Rs 0</div>
+      <button onclick="stkCloseModal()" style="${_stkBtn('#242830', '#9aa0b0')}margin-left:auto;">Cancel</button>
+      <button onclick="stkGrnSave()" style="${_stkBtn('#27ae60')}">Save GRN</button></div></div>`;
+  m.style.display = 'flex';
+  stkGrnAddRow();
+}
+function stkGrnAddRow() {
+  const opts = '<option value="">— ingredient —</option>' + _stk.ing.map(i => `<option value="${_stkEsc(i.id)}" data-cost="${_stkN(i.costperunit)}">${_stkEsc(i.name)} (${_stkEsc(i.unit)})</option>`).join('');
+  const d = document.createElement('div');
+  d.style.cssText = 'display:grid;grid-template-columns:2fr 1fr 1fr 28px;gap:6px;margin-bottom:6px;';
+  d.innerHTML = `<select class="stk-gs" onchange="stkGrnPick(this)" style="${_stkInp}">${opts}</select>
+    <input class="stk-gq" type="number" step="any" placeholder="Qty" oninput="stkGrnTotal()" style="${_stkInp}">
+    <input class="stk-gc" type="number" step="any" placeholder="Cost/unit" oninput="stkGrnTotal()" style="${_stkInp}">
+    <button onclick="this.parentNode.remove();stkGrnTotal()" style="${_stkBtn('rgba(192,57,43,0.15)', '#c0392b')}padding:0;">✕</button>`;
+  document.getElementById('stk-g-rows').appendChild(d);
+}
+function stkGrnPick(sel) {
+  const c = sel.options[sel.selectedIndex].dataset.cost;
+  const inp = sel.parentNode.querySelector('.stk-gc');
+  if (c && !inp.value) inp.value = c;
+  stkGrnTotal();
+}
+function stkGrnTotal() {
+  let t = 0;
+  document.querySelectorAll('#stk-g-rows > div').forEach(r => t += _stkN(r.querySelector('.stk-gq').value) * _stkN(r.querySelector('.stk-gc').value));
+  document.getElementById('stk-g-total').textContent = 'Total: ' + _stkRs(t);
+}
+
+async function stkGrnSave() {
+  const bizday = document.getElementById('stk-g-date').value;
+  const supplier = document.getElementById('stk-g-sup').value.trim();
+  if (!bizday) { showToast('Date required', 'error'); return; }
+  if (!supplier) { showToast('Supplier required', 'error'); return; }
+  const lines = [];
+  document.querySelectorAll('#stk-g-rows > div').forEach(r => {
+    const id = r.querySelector('.stk-gs').value, qty = _stkN(r.querySelector('.stk-gq').value), uc = _stkN(r.querySelector('.stk-gc').value);
+    const ing = _stk.ing.find(x => String(x.id) === String(id));
+    if (ing && qty > 0) lines.push({ ing, qty, uc });
+  });
+  if (!lines.length) { showToast('Add at least one line with a quantity', 'error'); return; }
+  const grnId = genId(), br = activeBranch, total = lines.reduce((s, l) => s + l.qty * l.uc, 0);
+  const h = await sbWrite('pos_grn', 'insert', [{ id: grnId, branch: br, bizday, supplier, invoiceno: document.getElementById('stk-g-inv').value.trim(), grandtotal: total, created_at: new Date().toISOString() }]);
+  if (h.error) { showToast('GRN failed: ' + h.error, 'error'); return; }
+  const it = await sbWrite('pos_grn_items', 'insert', lines.map(l => ({ id: genId(), grn_id: grnId, branch: br, bizday, ingredient_id: l.ing.id, itemname: l.ing.name, qty: l.qty, unit: l.ing.unit, unitcost: l.uc, linetotal: l.qty * l.uc, created_at: new Date().toISOString() })));
+  if (it.error) { showToast('GRN items failed: ' + it.error, 'error'); return; }
+  for (const l of lines) {
+    // re-read live stock so POS sales that happened meanwhile are not overwritten
+    const { data: cur } = await sb.from('pos_ingredients').select('currentstock,costperunit').eq('id', l.ing.id).single();
+    const oldS = _stkN(cur && cur.currentstock), oldC = _stkN(cur && cur.costperunit);
+    const newS = oldS + l.qty;
+    const newC = (oldS > 0 && oldC > 0) ? ((oldS * oldC + l.qty * l.uc) / newS) : (l.uc || oldC);
+    await sbWrite('pos_ingredients', 'update', { currentstock: newS, costperunit: newC, updatedat: new Date().toISOString() }, { eq: [['id', l.ing.id]] });
+  }
+  stkCloseModal(); showToast('GRN saved · ' + lines.length + ' items · ' + _stkRs(total));
+  stkOpen();
+}
+
+async function stkGrnDelete(id) {
+  const g = _stk.grn.find(x => x.id === id); if (!g) return;
+  if (!confirm('Delete this GRN and take its quantities back out of stock?')) return;
+  for (const i of _stk.grnItems.filter(x => x.grn_id === id)) {
+    const { data: cur } = await sb.from('pos_ingredients').select('currentstock').eq('id', i.ingredient_id).single();
+    if (cur) await sbWrite('pos_ingredients', 'update', { currentstock: Math.max(0, _stkN(cur.currentstock) - _stkN(i.qty)), updatedat: new Date().toISOString() }, { eq: [['id', i.ingredient_id]] });
+  }
+  await sbWrite('pos_grn_items', 'delete', null, { eq: [['grn_id', id]] });
+  await sbWrite('pos_grn', 'delete', null, { eq: [['id', id]] });
+  showToast('GRN deleted'); stkOpen();
+}
+
+// ───────────── DAILY COUNT (closing sheet) ─────────────
+let _stkPOS = {};   // ingredient_id → qty used by POS on chosen day
+function _stkOpeningFor(ingId, bizday) {
+  // last saved physical count BEFORE this day (this branch); else 0
+  const prev = _stk.closing.filter(c => c.bizday < bizday).sort((a, b) => b.bizday.localeCompare(a.bizday));
+  for (const c of prev) {
+    const it = _stk.closingItems.find(i => i.closing_id === c.id && String(i.ingredient_id) === String(ingId));
+    if (it) return _stkN(it.physical);
+  }
+  return null;
+}
+function _stkGrnFor(ingId, bizday) {
+  return _stk.grnItems.filter(i => String(i.ingredient_id) === String(ingId) && i.bizday === bizday).reduce((s, i) => s + _stkN(i.qty), 0);
+}
+function _stkCloseHTML() {
+  const day = _stk.day || todayKey();
+  const exists = _stk.closing.find(c => c.bizday === day);
+  let h = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+    <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:1px;">📋 Physical Count (End of Day)</div>
+    <input type="date" id="stk-c-day" value="${day}" onchange="_stk.day=this.value;stkRender()" style="${_stkInp}">
+    ${exists ? '<span style="color:#e67e22;font-size:12px;font-weight:700;">⚠ A count for this day exists — saving will replace it</span>' : ''}
+    <button onclick="stkCloseSave()" style="${_stkBtn('#27ae60')}margin-left:auto;">💾 Save Count & Set Stock</button></div>
+  <p style="color:#555d70;font-size:12px;margin:0 0 10px;">Expected = Opening + GRN − POS used. Type what you physically counted; the difference is your variance. Leave Physical blank to skip an item. Saving sets each counted item's stock to your physical figure.</p>`;
+  h += '<div style="' + _stkCard + 'padding:0;overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><tr>' +
+    ['Ingredient', 'Unit', 'Opening', 'GRN +', 'POS used', 'Expected', 'Physical', 'Variance', 'Cost'].map(x => `<th style="${_stkTh}">${x}</th>`).join('') + '</tr>';
+  _stk.ing.forEach(i => {
+    const op = _stkOpeningFor(i.id, day);
+    const saved = exists && _stk.closingItems.find(x => x.closing_id === exists.id && String(x.ingredient_id) === String(i.id));
+    const opening = saved ? _stkN(saved.opening) : (op != null ? op : 0);
+    h += `<tr data-id="${_stkEsc(i.id)}" data-cost="${_stkN(i.costperunit)}" data-cur="${_stkN(i.currentstock)}" ${(!saved && op == null) ? 'data-noprev="1"' : ''}>
+      <td style="${_stkTd}font-weight:700;">${_stkEsc(i.name)}</td><td style="${_stkTd}color:#9aa0b0;">${_stkEsc(i.unit)}</td>
+      <td style="${_stkTd}"><input class="stk-co" type="number" step="any" value="${opening}" oninput="stkCloseCalc(this)" style="${_stkInp}width:80px;padding:5px 7px;"></td>
+      <td style="${_stkTd}" class="stk-cg">${_stkF(_stkGrnFor(i.id, day), 3)}</td>
+      <td style="${_stkTd}" class="stk-cp">…</td>
+      <td style="${_stkTd}font-weight:700;" class="stk-ce">—</td>
+      <td style="${_stkTd}"><input class="stk-cph" type="number" step="any" value="${saved && saved.counted ? saved.physical : ''}" oninput="stkCloseCalc(this)" style="${_stkInp}width:90px;padding:5px 7px;"></td>
+      <td style="${_stkTd}font-weight:800;" class="stk-cv">—</td><td style="${_stkTd}" class="stk-cc">—</td></tr>`;
+  });
+  h += `<tr><td colspan="7" style="${_stkTd}text-align:right;font-weight:800;">Total variance cost</td><td colspan="2" style="${_stkTd}font-weight:800;" id="stk-c-total">—</td></tr>`;
+  return h + '</table></div>';
+}
+async function stkCloseLoadPOS() {
+  const day = _stk.day || todayKey();
+  _stkPOS = {};
+  try {
+    let from = 0;
+    for (;;) {
+      const { data } = await sb.from('pos_consumption').select('ingredient_id,qty').eq('branch', activeBranch).eq('bizday', day).range(from, from + 999);
+      (data || []).forEach(r => { _stkPOS[r.ingredient_id] = (_stkPOS[r.ingredient_id] || 0) + _stkN(r.qty); });
+      if (!data || data.length < 1000) break; from += 1000;
+    }
+  } catch (e) { console.warn('stk pos load', e.message); }
+  document.querySelectorAll('#astock-body tr[data-id]').forEach(tr => {
+    tr.querySelector('.stk-cp').textContent = _stkF(_stkPOS[tr.dataset.id] || 0, 3);
+    if (tr.dataset.noprev) tr.querySelector('.stk-co').value = Math.round((_stkN(tr.dataset.cur) + (_stkPOS[tr.dataset.id] || 0) - _stkN(tr.querySelector('.stk-cg').textContent.replace(/,/g, ''))) * 1000) / 1000;
+    stkCloseCalc(tr.querySelector('.stk-co'));
+  });
+}
+function stkCloseCalc(el) {
+  const tr = el.closest('tr'); if (!tr) return;
+  const op = _stkN(tr.querySelector('.stk-co').value), g = _stkN(tr.querySelector('.stk-cg').textContent.replace(/,/g, ''));
+  const p = _stkPOS[tr.dataset.id] || 0, exp = op + g - p;
+  tr.querySelector('.stk-ce').textContent = _stkF(exp, 3);
+  const ph = tr.querySelector('.stk-cph').value;
+  const vEl = tr.querySelector('.stk-cv'), cEl = tr.querySelector('.stk-cc');
+  if (ph === '') { vEl.textContent = '—'; vEl.style.color = ''; cEl.textContent = '—'; }
+  else {
+    const v = _stkN(ph) - exp;   // negative = missing / wastage, positive = more than expected
+    vEl.textContent = (v > 0 ? '+' : '') + _stkF(v, 3);
+    vEl.style.color = Math.abs(v) < 0.0005 ? '#27ae60' : (v < 0 ? '#c0392b' : '#e67e22');
+    cEl.textContent = _stkRs(v * _stkN(tr.dataset.cost));
+  }
+  let tot = 0;
+  document.querySelectorAll('#astock-body tr[data-id]').forEach(r => {
+    if (r.querySelector('.stk-cph').value === '') return;
+    const e2 = _stkN(r.querySelector('.stk-co').value) + _stkN(r.querySelector('.stk-cg').textContent.replace(/,/g, '')) - (_stkPOS[r.dataset.id] || 0);
+    tot += (_stkN(r.querySelector('.stk-cph').value) - e2) * _stkN(r.dataset.cost);
+  });
+  const t = document.getElementById('stk-c-total'); if (t) { t.textContent = _stkRs(tot); t.style.color = tot < 0 ? '#c0392b' : '#27ae60'; }
+}
+
+async function stkCloseSave() {
+  const day = document.getElementById('stk-c-day').value;
+  const by = (typeof currentStaff !== 'undefined' && currentStaff) || '';
+  const items = [];
+  document.querySelectorAll('#astock-body tr[data-id]').forEach(tr => {
+    const phRaw = tr.querySelector('.stk-cph').value;
+    const ing = _stk.ing.find(x => String(x.id) === tr.dataset.id);
+    if (!ing) return;
+    const opening = _stkN(tr.querySelector('.stk-co').value), grn = _stkN(tr.querySelector('.stk-cg').textContent.replace(/,/g, '')), pos = _stkPOS[tr.dataset.id] || 0;
+    const expected = opening + grn - pos, counted = phRaw !== '';
+    const physical = counted ? _stkN(phRaw) : expected;
+    items.push({ ing, opening, grn, pos, expected, physical, counted, variance: counted ? physical - expected : 0 });
+  });
+  if (!items.some(i => i.counted)) { showToast('Enter at least one physical count', 'error'); return; }
+  const old = _stk.closing.find(c => c.bizday === day);
+  if (old && !confirm('A count for ' + day + ' already exists. Replace it?')) return;
+  const cid = genId(), br = activeBranch;
+  const varCost = items.reduce((s, i) => s + i.variance * _stkN(i.ing.costperunit), 0);
+  if (old) {
+    await sbWrite('pos_closing_items', 'delete', null, { eq: [['closing_id', old.id]] });
+    await sbWrite('pos_closing', 'delete', null, { eq: [['id', old.id]] });
+  }
+  const h = await sbWrite('pos_closing', 'insert', [{ id: cid, branch: br, bizday: day, closedby: by, variancecost: varCost, created_at: new Date().toISOString() }]);
+  if (h.error) { showToast('Save failed: ' + h.error, 'error'); return; }
+  const rows = items.map(i => ({ id: genId(), closing_id: cid, branch: br, bizday: day, ingredient_id: i.ing.id, itemname: i.ing.name, unit: i.ing.unit, opening: i.opening, grntoday: i.grn, posconsumed: i.pos, expected: i.expected, physical: i.physical, counted: i.counted, variance: i.variance, costperunit: _stkN(i.ing.costperunit), variancecost: i.variance * _stkN(i.ing.costperunit), created_at: new Date().toISOString() }));
+  for (let k = 0; k < rows.length; k += 100) {
+    const r = await sbWrite('pos_closing_items', 'insert', rows.slice(k, k + 100));
+    if (r.error) { showToast('Items failed: ' + r.error, 'error'); return; }
+  }
+  for (const i of items.filter(x => x.counted)) {
+    await sbWrite('pos_ingredients', 'update', { currentstock: i.physical, updatedat: new Date().toISOString() }, { eq: [['id', i.ing.id]] });
+  }
+  showToast('Count saved · variance ' + _stkRs(varCost));
+  _stk.view = 'hist'; stkOpen();
+}
+
+function _stkHistHTML() {
+  let h = '<div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">🗂 Count History</div>';
+  if (!_stk.closing.length) return h + '<div style="color:#555d70;font-size:13px;">No counts saved yet.</div>';
+  _stk.closing.forEach(c => {
+    const its = _stk.closingItems.filter(i => i.closing_id === c.id && i.counted);
+    h += `<details style="${_stkCard}margin-bottom:8px;"><summary style="cursor:pointer;display:flex;gap:14px;align-items:center;font-weight:700;">
+      <span>${_stkEsc(c.bizday)}</span><span style="color:#9aa0b0;font-size:12px;">${its.length} counted · by ${_stkEsc(c.closedby || '—')}</span>
+      <span style="margin-left:auto;color:${_stkN(c.variancecost) < 0 ? '#c0392b' : '#27ae60'};">Variance ${_stkRs(c.variancecost)}</span></summary>
+      <table style="width:100%;border-collapse:collapse;margin-top:8px;"><tr>${['Ingredient', 'Opening', 'GRN', 'POS', 'Expected', 'Physical', 'Variance'].map(x => `<th style="${_stkTh}">${x}</th>`).join('')}</tr>
+      ${its.map(i => `<tr><td style="${_stkTd}">${_stkEsc(i.itemname)} <span style="color:#555d70;">${_stkEsc(i.unit)}</span></td><td style="${_stkTd}">${_stkF(i.opening, 3)}</td><td style="${_stkTd}">${_stkF(i.grntoday, 3)}</td><td style="${_stkTd}">${_stkF(i.posconsumed, 3)}</td><td style="${_stkTd}">${_stkF(i.expected, 3)}</td><td style="${_stkTd}font-weight:700;">${_stkF(i.physical, 3)}</td><td style="${_stkTd}font-weight:800;color:${Math.abs(_stkN(i.variance)) < 0.0005 ? '#27ae60' : (_stkN(i.variance) < 0 ? '#c0392b' : '#e67e22')};">${_stkN(i.variance) > 0 ? '+' : ''}${_stkF(i.variance, 3)}</td></tr>`).join('')}
+      </table></details>`;
+  });
+  return h;
+}
+
 function toggleAnalyticsPanel() {
   const panel = document.getElementById('analytics-panel');
   const isOpen = panel.style.display !== 'none';
@@ -10668,16 +11295,17 @@ function toggleAnalyticsPanel() {
 }
 
 function showATab(t) {
-  ['aoverview','aitems','ahistory','ainventory','aconsumption'].forEach(id => {
+  ['aoverview','aitems','ahistory','ainventory','aconsumption','astock'].forEach(id => {
     document.getElementById(id).style.display = id===t ? 'block' : 'none';
   });
   document.querySelectorAll('.anav-btn').forEach((btn,i) => {
-    const tabs = ['aoverview','aitems','ahistory','ainventory','aconsumption'];
+    const tabs = ['aoverview','aitems','ahistory','ainventory','aconsumption','astock'];
     btn.classList.toggle('active', tabs[i]===t);
   });
   if (t==='ahistory') aLoadMonthlyHistory();
   if (t==='ainventory') { aPopulateMenuSelector(); aLoadAllRecipes(); }
   if (t==='aconsumption') aCalcConsumption();
+  if (t==='astock') stkOpen();
   if (t==='aitems' && _aTxData.length) aRenderAllItemsTable();
 }
 
