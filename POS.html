@@ -14019,9 +14019,55 @@ function enterInventoryOnlyMode(){
 }
 </script>
 <style id="buy-list-css">
+#stk-buy-wrap .bl-top{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
+#stk-buy-wrap .bl-title{font-size:18px;font-weight:800;letter-spacing:.5px}
+#stk-buy-wrap .bl-help{font-size:12.5px;color:#9aa0b0;line-height:1.6;max-width:640px;margin-top:4px}
+#stk-buy-wrap .bl-help b{color:#e67e22}
+#stk-buy-wrap .bl-based{background:#1c1f27;border:1px solid rgba(255,255,255,.07);border-left:4px solid #27ae60;border-radius:10px;padding:10px 14px;font-size:12px;color:#9aa0b0;margin-bottom:12px}
+#stk-buy-wrap .bl-based.stale{border-left-color:#e67e22}
+#stk-buy-wrap .bl-based b{color:#f0f0f0}
+#stk-buy-wrap .bl-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px}
+#stk-buy-wrap .bl-card{background:#1c1f27;border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:12px 14px;border-left:4px solid var(--c,#555d70)}
+#stk-buy-wrap .bl-card .v{font-size:22px;font-weight:900;color:var(--c,#f0f0f0);line-height:1.1}
+#stk-buy-wrap .bl-card .l{font-size:10.5px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#9aa0b0;margin-top:5px}
+#stk-buy-wrap .bl-card .h{font-size:11px;color:#555d70;margin-top:2px}
+#stk-buy-wrap .bl-bar-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#1c1f27;border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:10px 12px;margin-bottom:12px}
+#stk-buy-wrap .bl-bar-tools label{font-size:12px;color:#9aa0b0;display:flex;align-items:center;gap:6px}
+#stk-buy-wrap .bl-sep{width:1px;height:24px;background:rgba(255,255,255,.08)}
+#stk-buy-wrap .bl-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:#9aa0b0;margin:0 0 10px}
+#stk-buy-wrap .bl-tbl{width:100%;border-collapse:collapse}
+#stk-buy-wrap .bl-tbl th{position:sticky;top:0;background:#242830;text-align:left;padding:10px;font-size:10.5px;letter-spacing:1px;text-transform:uppercase;color:#9aa0b0;font-weight:800;border-bottom:1px solid rgba(255,255,255,.1);white-space:nowrap}
+#stk-buy-wrap .bl-tbl td{padding:10px;border-bottom:1px solid rgba(255,255,255,.05);font-size:13px;vertical-align:middle}
+#stk-buy-wrap .bl-tbl tr.bl-row:hover td{background:rgba(255,255,255,.02)}
+#stk-buy-wrap .bl-tbl tr.bl-row.off td{opacity:.4}
+#stk-buy-wrap .bl-gh td{background:#242830;padding:10px 12px;border-top:2px solid rgba(212,175,55,.35)}
+#stk-buy-wrap .bl-gh .gn{font-weight:800;color:#d4af37;font-size:14px}
+#stk-buy-wrap .bl-gh .gm{font-size:12px;color:#9aa0b0;margin-left:8px}
+#stk-buy-wrap .bl-gh .gs{font-weight:800;color:#f0f0f0;margin-left:auto}
+#stk-buy-wrap .bl-gh-in{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#stk-buy-wrap .bl-name{font-weight:700;color:#f0f0f0}
+#stk-buy-wrap .bl-meta{font-size:11px;color:#555d70;margin-top:2px;text-transform:capitalize}
+#stk-buy-wrap .bl-badge{display:inline-block;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:800;white-space:nowrap}
+#stk-buy-wrap .bl-badge.out{background:rgba(192,57,43,.18);color:#e74c3c}
+#stk-buy-wrap .bl-badge.low{background:rgba(230,126,34,.18);color:#e67e22}
+#stk-buy-wrap .bl-badge.near{background:rgba(41,128,185,.18);color:#5dade2}
+#stk-buy-wrap .bl-lvl{font-size:12px;color:#9aa0b0;margin-top:4px;white-space:nowrap}
+#stk-buy-wrap .bl-lvl b{color:#f0f0f0}
+#stk-buy-wrap .bl-prog{height:7px;width:120px;border-radius:4px;background:#2e3340;overflow:hidden}
+#stk-buy-wrap .bl-prog i{display:block;height:100%;border-radius:4px}
+#stk-buy-wrap .bl-hint{color:#e67e22;font-weight:700;font-size:12px}
+#stk-buy-wrap .bl-rate{color:#9aa0b0;white-space:nowrap}
+#stk-buy-wrap .buy-cost{text-align:right;font-weight:800;white-space:nowrap}
+#stk-buy-wrap .bl-btn{padding:7px 13px;border-radius:8px;border:none;font-family:'Outfit',sans-serif;font-size:12px;font-weight:800;cursor:pointer;background:#242830;color:#9aa0b0}
+#stk-buy-wrap .bl-btn.pri{background:#2980b9;color:#fff}
+#stk-buy-wrap .bl-btn.wa{background:rgba(39,174,96,.18);color:#27ae60}
+#stk-buy-wrap .bl-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:linear-gradient(135deg,rgba(192,57,43,.2),rgba(192,57,43,.05));border:1px solid rgba(192,57,43,.4);border-radius:12px;padding:14px 18px;margin-top:12px}
+#stk-buy-wrap .bl-foot .t{font-size:12px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:#9aa0b0}
+#stk-buy-wrap .bl-foot .a{font-size:26px;font-weight:900;color:#fff}
 @media (max-width:1280px){
   #stk-buy-wrap input[type=checkbox]{width:26px;height:26px}
   #stk-buy-wrap .buy-qty{width:110px !important}
+  #stk-buy-wrap .bl-tbl{min-width:760px}
 }
 </style>
 <script id="buy-list-js">
@@ -14029,6 +14075,7 @@ function enterInventoryOnlyMode(){
   'use strict';
   const E = _stkEsc, N = _stkN, F = _stkF, R = _stkRs;
   Object.assign(_stk, { buyFactor: 2, buyOff: {}, buyQty: {}, buyGroup: true, buyNear: false, buyCat: '', buySup: '' });
+  let GROUPS = [];
 
   function lastSupplier(id) {
     const it = _stk.grnItems.find(i => String(i.ingredient_id) === String(id));
@@ -14055,32 +14102,52 @@ function enterInventoryOnlyMode(){
       if (_stk.buySup && sup.toLowerCase() !== _stk.buySup.toLowerCase()) return;
       const def = min > 0 ? roundUp(min * N(_stk.buyFactor) - cur, i.unit) : 0;
       const qty = _stk.buyQty[i.id] != null ? N(_stk.buyQty[i.id]) : def;
-      out.push({ i, st, min, cur, cat, sup, qty, on: !_stk.buyOff[i.id] });
+      out.push({ i, st: st === 'OK' ? 'Near' : st, min, cur, cat, sup, qty, on: !_stk.buyOff[i.id] });
     });
-    out.sort((a, b) => (_stk.buyGroup ? a.sup.localeCompare(b.sup) : 0) || (a.st === 'Out' ? -1 : 1) - (b.st === 'Out' ? -1 : 1) || a.i.name.localeCompare(b.i.name));
+    const rank = s => s === 'Out' ? 0 : s === 'Low' ? 1 : 2;
+    out.sort((a, b) => (_stk.buyGroup ? a.sup.localeCompare(b.sup) : 0) || rank(a.st) - rank(b.st) || a.i.name.localeCompare(b.i.name));
     return out;
   }
+  const STY = {
+    Out:  ['out',  'Out of stock', '#c0392b'],
+    Low:  ['low',  'Running low',  '#e67e22'],
+    Near: ['near', 'Almost low',   '#2980b9']
+  };
 
-  function bodyHTML() {
-    const rows = buyRows(); let last = null, h = '';
+  function rowHTML(r, gi) {
+    const s = STY[r.st], pct = r.min > 0 ? Math.max(2, Math.min(100, Math.round(r.cur / r.min * 100))) : 0;
+    return `<tr class="bl-row ${r.on ? '' : 'off'}" data-id="${E(r.i.id)}" data-cost="${N(r.i.costperunit)}" data-g="${gi}">
+      <td><input type="checkbox" ${r.on ? 'checked' : ''} onchange="stkBuyTick('${E(r.i.id)}',this.checked)"></td>
+      <td><div class="bl-name">${E(r.i.name)}</div><div class="bl-meta">${E(r.cat)}${_stk.buyGroup ? '' : ' · ' + E(r.sup)}</div></td>
+      <td><span class="bl-badge ${s[0]}">${s[1]}</span></td>
+      <td>${r.min > 0
+        ? `<div class="bl-prog"><i style="width:${pct}%;background:${s[2]}"></i></div><div class="bl-lvl"><b>${F(r.cur, 2)}</b> of ${F(r.min, 2)} ${E(r.i.unit)} minimum</div>`
+        : `<div class="bl-lvl"><b>${F(r.cur, 2)}</b> ${E(r.i.unit)}</div><div class="bl-hint">⚠ No minimum level set</div>`}</td>
+      <td><input class="buy-qty" type="number" step="any" min="0" value="${r.qty}" oninput="stkBuyQty('${E(r.i.id)}',this.value)" style="${_stkInp}width:90px;padding:6px 8px;font-weight:700;"></td>
+      <td style="color:#9aa0b0;">${E(r.i.unit)}</td>
+      <td class="bl-rate">Rs ${F(r.i.costperunit)}</td>
+      <td class="buy-cost">${R(r.qty * N(r.i.costperunit))}</td></tr>`;
+  }
+
+  function bodyHTML(rows) {
+    GROUPS = [];
+    if (!rows.length) return `<tr><td colspan="8" style="text-align:center;color:#27ae60;padding:28px;font-size:14px;font-weight:700;">✅ Nothing is low right now. No shopping needed.</td></tr>`;
+    let h = '';
+    if (!_stk.buyGroup) { GROUPS.push(null); rows.forEach(r => h += rowHTML(r, 0)); return h; }
+    let last = null, gi = -1;
     rows.forEach(r => {
-      if (_stk.buyGroup && r.sup !== last) {
-        last = r.sup;
-        h += `<tr><td colspan="9" style="${_stkTd}background:#242830;font-weight:800;color:#d4af37;">🏪 ${E(r.sup)}</td></tr>`;
+      if (r.sup !== last) {
+        last = r.sup; gi++; GROUPS.push(r.sup);
+        const n = rows.filter(x => x.sup === r.sup).length;
+        h += `<tr class="bl-gh" data-gh="${gi}"><td colspan="8"><div class="bl-gh-in">
+          <span class="gn">🏪 ${E(r.sup)}</span><span class="gm"><span class="gc">0</span> of ${n} items selected</span>
+          <button class="bl-btn" onclick="stkBuyGroupAll(${gi},true)">Select all</button>
+          <button class="bl-btn" onclick="stkBuyGroupAll(${gi},false)">Clear</button>
+          <button class="bl-btn wa" onclick="stkBuyCopy(${gi})">📋 Copy for WhatsApp</button>
+          <span class="gs">Subtotal: <span class="gsv">Rs 0</span></span></div></td></tr>`;
       }
-      const c = r.st === 'Out' ? '#c0392b' : '#e67e22';
-      h += `<tr data-id="${E(r.i.id)}" data-cost="${N(r.i.costperunit)}">
-        <td style="${_stkTd}"><input type="checkbox" ${r.on ? 'checked' : ''} onchange="stkBuyTick('${E(r.i.id)}',this.checked)"></td>
-        <td style="${_stkTd}font-weight:700;">${E(r.i.name)} <span style="padding:2px 8px;border-radius:10px;font-size:10px;font-weight:800;background:${c}22;color:${c};">${r.st}</span></td>
-        <td style="${_stkTd}color:#9aa0b0;">${E(r.cat)}</td>
-        <td style="${_stkTd}color:#9aa0b0;font-size:12px;">${E(r.sup)}</td>
-        <td style="${_stkTd}font-weight:800;color:${c};">${F(r.cur, 2)}</td>
-        <td style="${_stkTd}color:#9aa0b0;">${r.min > 0 ? F(r.min, 2) : '<span style="color:#e67e22;">set min</span>'}</td>
-        <td style="${_stkTd}"><input class="buy-qty" type="number" step="any" min="0" value="${r.qty}" oninput="stkBuyQty('${E(r.i.id)}',this.value)" style="${_stkInp}width:90px;padding:5px 7px;"></td>
-        <td style="${_stkTd}color:#9aa0b0;">${E(r.i.unit)}</td>
-        <td class="buy-cost" style="${_stkTd}text-align:right;font-weight:700;">${R(r.qty * N(r.i.costperunit))}</td></tr>`;
+      h += rowHTML(r, gi);
     });
-    if (!rows.length) h = `<tr><td colspan="9" style="${_stkTd}text-align:center;color:#27ae60;padding:20px;">Nothing is low right now ✓</td></tr>`;
     return h;
   }
 
@@ -14089,41 +14156,91 @@ function enterInventoryOnlyMode(){
     const cats = [...new Set(_stk.ing.map(i => i.category || 'general'))].sort();
     const sups = [...new Set(_stk.ing.map(i => (i.supplier || '').trim() || lastSupplier(i.id)).filter(Boolean))].sort();
     const stale = lc && lc.bizday < todayKey();
-    const rows = buyRows(), on = rows.filter(r => r.on && r.qty > 0);
-    const tot = on.reduce((s, r) => s + r.qty * N(r.i.costperunit), 0);
+    const rows = buyRows();
+    const nOut = rows.filter(r => r.st === 'Out').length, nLow = rows.filter(r => r.st === 'Low').length, nNear = rows.filter(r => r.st === 'Near').length;
+    const on = rows.filter(r => r.on && r.qty > 0), tot = on.reduce((s, r) => s + r.qty * N(r.i.costperunit), 0);
+    const sel = 'style="' + _stkInp + '"';
     return `<div id="stk-buy-wrap">
-      <div style="${_stkCard}margin-bottom:10px;border-left:4px solid ${stale ? '#e67e22' : '#27ae60'};font-size:12px;">
-        ${lc ? `Based on stock after the last closing: <b>${E(lc.bizday)}</b> (by ${E(lc.closedby || '—')})` : 'No closing saved yet — using current stock.'}
-        ${stale ? ' <span style="color:#e67e22;font-weight:700;">⚠ Last closing is not from today — save tonight\'s Night Count for an up-to-date list.</span>' : ''}</div>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
-        <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:1px;">🛒 Shopping List</div>
-        <label style="font-size:12px;color:#9aa0b0;">Top up to <input type="number" step="0.5" min="1" value="${_stk.buyFactor}" onchange="_stk.buyFactor=this.value;_stk.buyQty={};stkRender()" style="${_stkInp}width:60px;"> × min level</label>
-        <select onchange="_stk.buyCat=this.value;stkRender()" style="${_stkInp}"><option value="">All categories</option>${cats.map(c => `<option ${_stk.buyCat === c ? 'selected' : ''}>${E(c)}</option>`).join('')}</select>
-        <select onchange="_stk.buySup=this.value;stkRender()" style="${_stkInp}"><option value="">All suppliers</option>${sups.map(c => `<option ${_stk.buySup === c ? 'selected' : ''}>${E(c)}</option>`).join('')}</select>
-        <label style="font-size:12px;color:#9aa0b0;"><input type="checkbox" ${_stk.buyNear ? 'checked' : ''} onchange="_stk.buyNear=this.checked;stkRender()"> include almost-low</label>
-        <label style="font-size:12px;color:#9aa0b0;"><input type="checkbox" ${_stk.buyGroup ? 'checked' : ''} onchange="_stk.buyGroup=this.checked;stkRender()"> group by supplier</label>
-        <button onclick="stkBuyPrint()" style="${_stkBtn('#2980b9')}margin-left:auto;">🖨 Print A4</button></div>
-      <div style="display:flex;gap:10px;margin-bottom:10px;flex-wrap:wrap;">
-        <div style="${_stkCard}min-width:140px;"><div style="font-size:10px;color:#555d70;font-weight:800;letter-spacing:1px;">ITEMS TO BUY</div><div id="buy-count" style="font-size:20px;font-weight:800;">${on.length}</div></div>
-        <div style="${_stkCard}min-width:160px;"><div style="font-size:10px;color:#555d70;font-weight:800;letter-spacing:1px;">ESTIMATED COST</div><div id="buy-total" style="font-size:20px;font-weight:800;color:#c0392b;">${R(tot)}</div></div></div>
-      <div style="${_stkCard}padding:0;overflow-x:auto;"><table style="width:100%;border-collapse:collapse;">
-        <tr>${['Buy', 'Ingredient', 'Category', 'Supplier', 'In stock', 'Min', 'Order qty', 'Unit', 'Est. cost'].map(x => `<th style="${_stkTh}">${x}</th>`).join('')}</tr>
-        ${bodyHTML()}</table></div>
-      <p style="color:#555d70;font-size:12px;margin-top:8px;">Order qty is suggested as (min level × factor) − current stock. You can type your own quantity. Items with "set min" have no minimum level — set one in Ingredients so they are suggested properly.</p></div>`;
+      <div class="bl-top"><div>
+        <div class="bl-title">🛒 Shopping List</div>
+        <div class="bl-help">Shows every ingredient that is <b>out of stock</b> or <b>below its minimum level</b>. The suggested quantity is
+        <b>(minimum level × ${E(_stk.buyFactor)}) − current stock</b>, so you buy enough to refill to ${E(_stk.buyFactor)}× the minimum. You can type your own quantity, and untick anything you don't want to buy.</div></div>
+        <div style="display:flex;gap:8px;"><button class="bl-btn pri" onclick="stkBuyPrint()" style="padding:10px 18px;font-size:13px;">🖨 Print A4</button></div></div>
+
+      <div class="bl-based ${stale ? 'stale' : ''}">${lc ? `Based on stock after the last closing: <b>${E(lc.bizday)}</b> (by ${E(lc.closedby || '—')})` : 'No closing saved yet, so this uses the current stock.'}
+        ${stale ? ' <span style="color:#e67e22;font-weight:700;">⚠ The last closing is not from today. Save tonight\'s Night Count for an up-to-date list.</span>' : ''}</div>
+
+      <div class="bl-cards">
+        <div class="bl-card" style="--c:#c0392b"><div class="v">${nOut}</div><div class="l">Out of stock</div><div class="h">Buy urgently</div></div>
+        <div class="bl-card" style="--c:#e67e22"><div class="v">${nLow}</div><div class="l">Running low</div><div class="h">Below minimum level</div></div>
+        <div class="bl-card" style="--c:#2980b9"><div class="v" id="buy-count">${on.length}</div><div class="l">Items to buy</div><div class="h">Ticked with a quantity${_stk.buyNear ? ' · incl. ' + nNear + ' almost low' : ''}</div></div>
+        <div class="bl-card" style="--c:#27ae60"><div class="v" id="buy-total">${R(tot)}</div><div class="l">Estimated cost</div><div class="h">Quantity × cost per unit</div></div>
+      </div>
+
+      <div class="bl-bar-tools">
+        <label>Refill to <input type="number" step="0.5" min="1" value="${E(_stk.buyFactor)}" onchange="_stk.buyFactor=this.value;_stk.buyQty={};stkRender()" ${sel} style="${_stkInp}width:64px;"> × minimum</label>
+        <div class="bl-sep"></div>
+        <select onchange="_stk.buyCat=this.value;stkRender()" ${sel}><option value="">All categories</option>${cats.map(c => `<option value="${E(c)}" ${_stk.buyCat === c ? 'selected' : ''}>${E(c)}</option>`).join('')}</select>
+        <select onchange="_stk.buySup=this.value;stkRender()" ${sel}><option value="">All suppliers</option>${sups.map(c => `<option value="${E(c)}" ${_stk.buySup === c ? 'selected' : ''}>${E(c)}</option>`).join('')}</select>
+        <div class="bl-sep"></div>
+        <label><input type="checkbox" ${_stk.buyGroup ? 'checked' : ''} onchange="_stk.buyGroup=this.checked;stkRender()"> Group by supplier</label>
+        <label><input type="checkbox" ${_stk.buyNear ? 'checked' : ''} onchange="_stk.buyNear=this.checked;stkRender()"> Include almost-low</label>
+        <div style="margin-left:auto;display:flex;gap:6px;">
+          <button class="bl-btn" onclick="stkBuyAll(true)">Select all</button>
+          <button class="bl-btn" onclick="stkBuyAll(false)">Clear all</button></div></div>
+
+      <div class="bl-legend"><span><span class="bl-badge out">Out of stock</span> stock is 0</span><span><span class="bl-badge low">Running low</span> at or below minimum</span><span><span class="bl-badge near">Almost low</span> within 30% of minimum</span></div>
+
+      <div style="${_stkCard}padding:0;overflow-x:auto;"><table class="bl-tbl">
+        <tr><th style="width:44px">Buy</th><th>Ingredient</th><th>Status</th><th>Stock level</th><th>Order qty</th><th>Unit</th><th>Rate</th><th style="text-align:right">Est. cost</th></tr>
+        ${bodyHTML(rows)}</table></div>
+
+      <div class="bl-foot"><div><div class="t">Total estimated purchase</div><div style="font-size:12px;color:#9aa0b0;margin-top:2px;"><span id="buy-count2">${on.length}</span> items selected</div></div>
+        <div class="a" id="buy-total2">${R(tot)}</div></div>
+      <p style="color:#555d70;font-size:12px;margin-top:8px;">Tip: items marked "No minimum level set" cannot get a suggested quantity. Set a minimum in <b>Ingredients</b> so they are suggested correctly.</p></div>`;
   };
 
   function recalc() {
-    let tot = 0, cnt = 0;
-    document.querySelectorAll('#stk-buy-wrap tr[data-id]').forEach(tr => {
-      const id = tr.dataset.id, q = N(tr.querySelector('.buy-qty').value), c = q * N(tr.dataset.cost);
+    let tot = 0, cnt = 0; const gs = {}, gc = {};
+    document.querySelectorAll('#stk-buy-wrap tr.bl-row').forEach(tr => {
+      const q = N(tr.querySelector('.buy-qty').value), c = q * N(tr.dataset.cost);
+      const ok = tr.querySelector('input[type=checkbox]').checked;
+      tr.classList.toggle('off', !ok);
       tr.querySelector('.buy-cost').textContent = R(c);
-      if (tr.querySelector('input[type=checkbox]').checked && q > 0) { tot += c; cnt++; }
+      if (ok && q > 0) { tot += c; cnt++; gs[tr.dataset.g] = (gs[tr.dataset.g] || 0) + c; gc[tr.dataset.g] = (gc[tr.dataset.g] || 0) + 1; }
     });
-    const a = document.getElementById('buy-total'), b = document.getElementById('buy-count');
-    if (a) a.textContent = R(tot); if (b) b.textContent = cnt;
+    document.querySelectorAll('#stk-buy-wrap tr.bl-gh').forEach(h => {
+      const g = h.dataset.gh;
+      h.querySelector('.gsv').textContent = R(gs[g] || 0);
+      h.querySelector('.gc').textContent = gc[g] || 0;
+    });
+    [['buy-total', R(tot)], ['buy-total2', R(tot)], ['buy-count', cnt], ['buy-count2', cnt]].forEach(([id, v]) => { const e = document.getElementById(id); if (e) e.textContent = v; });
   }
   window.stkBuyQty = function (id, v) { _stk.buyQty[id] = v; recalc(); };
   window.stkBuyTick = function (id, on) { if (on) delete _stk.buyOff[id]; else _stk.buyOff[id] = true; recalc(); };
+  window.stkBuyAll = function (on) { buyRows().forEach(r => { if (on) delete _stk.buyOff[r.i.id]; else _stk.buyOff[r.i.id] = true; }); stkRender(); };
+  window.stkBuyGroupAll = function (gi, on) {
+    buyRows().filter(r => r.sup === GROUPS[gi]).forEach(r => { if (on) delete _stk.buyOff[r.i.id]; else _stk.buyOff[r.i.id] = true; });
+    stkRender();
+  };
+  setTimeout(() => {}, 0);
+  const origRender = window.stkRender;
+  window.stkRender = function () { origRender.apply(this, arguments); if (_stk.view === 'buy') recalc(); };
+
+  function listText(sup, rows) {
+    const L = [`*OvenX ${activeBranch} — Order list*`, sup ? `Supplier: ${sup}` : '', 'Date: ' + new Date().toLocaleDateString('en-PK'), ''];
+    rows.forEach((r, k) => L.push(`${k + 1}. ${r.i.name} — ${F(r.qty, 2)} ${r.i.unit}`));
+    L.push('', 'Thank you');
+    return L.filter((x, i) => x !== '' || i > 2).join('\n');
+  }
+  window.stkBuyCopy = async function (gi) {
+    const sup = GROUPS[gi], rows = buyRows().filter(r => r.sup === sup && r.on && r.qty > 0);
+    if (!rows.length) { showToast('Nothing ticked for ' + sup, 'error'); return; }
+    const text = listText(sup, rows);
+    try { await navigator.clipboard.writeText(text); }
+    catch (e) { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+    showToast('Copied ' + rows.length + ' items for ' + sup + ' — paste in WhatsApp', 'success');
+  };
 
   window.stkBuyPrint = function () {
     const rows = buyRows().filter(r => r.on && r.qty > 0);
@@ -14133,25 +14250,29 @@ function enterInventoryOnlyMode(){
     let n = 0, grand = 0;
     const sec = Object.keys(groups).sort().map(s => {
       const a = groups[s], sub = a.reduce((x, r) => x + r.qty * N(r.i.costperunit), 0); grand += sub;
-      return `<h3>${E(s)}</h3><table><tr><th style="width:28px">#</th><th>Item</th><th>In stock</th><th>Min</th><th>Order qty</th><th>Unit</th><th>Est. cost</th><th style="width:50px">Bought</th></tr>
-      ${a.map(r => `<tr><td>${++n}</td><td>${E(r.i.name)}${r.st === 'Out' ? ' <b>(OUT)</b>' : ''}</td><td>${F(r.cur, 2)}</td><td>${F(r.min, 2)}</td><td><b>${F(r.qty, 2)}</b></td><td>${E(r.i.unit)}</td><td align="right">${F(r.qty * N(r.i.costperunit), 0)}</td><td align="center">☐</td></tr>`).join('')}
-      <tr><td colspan="6" align="right"><b>Subtotal</b></td><td align="right"><b>${F(sub, 0)}</b></td><td></td></tr></table>`;
+      return `<h3><span>${E(s)}</span><span>${a.length} items · Rs ${F(sub, 0)}</span></h3>
+      <table><tr><th style="width:26px">#</th><th>Item</th><th>Status</th><th>In stock</th><th>Min</th><th>Order qty</th><th>Est. cost</th><th style="width:48px">Bought</th></tr>
+      ${a.map(r => `<tr><td>${++n}</td><td>${E(r.i.name)}</td><td>${r.st === 'Out' ? '<b>OUT</b>' : r.st === 'Low' ? 'Low' : 'Almost'}</td><td>${F(r.cur, 2)} ${E(r.i.unit)}</td><td>${F(r.min, 2)}</td><td><b>${F(r.qty, 2)} ${E(r.i.unit)}</b></td><td align="right">${F(r.qty * N(r.i.costperunit), 0)}</td><td align="center">☐</td></tr>`).join('')}</table>`;
     }).join('');
-    const lc = _stk.closing[0];
+    const lc = _stk.closing[0], nOut = rows.filter(r => r.st === 'Out').length;
     const w = window.open('', '_blank');
     if (!w) { showToast('Popup blocked — allow popups and try again', 'error'); return; }
     w.document.write(`<html><head><title>Shopping List</title><style>
       @page{size:A4 portrait;margin:12mm}
       body{font-family:Arial,sans-serif;font-size:12px;color:#000}
-      h2{margin:0 0 4px}h3{background:#e8e8e8;padding:5px 8px;margin:14px 0 0;page-break-after:avoid}
-      table{width:100%;border-collapse:collapse;page-break-inside:auto}tr{page-break-inside:avoid}
-      th,td{border:1px solid #999;padding:5px 6px;text-align:left}th{background:#f3f3f3}
-      .meta{color:#444;margin-bottom:6px}.sig{display:flex;gap:40px;margin-top:40px}.sig div{flex:1;border-top:1px solid #000;text-align:center;padding-top:4px;font-size:11px}
+      .hd{display:flex;justify-content:space-between;border-bottom:3px solid #000;padding-bottom:6px;margin-bottom:8px}
+      h2{margin:0;font-size:20px}.meta{color:#444;font-size:11px;text-align:right}
+      .sum{display:flex;gap:10px;margin:8px 0 4px}.sum div{flex:1;border:1px solid #999;padding:6px 8px}.sum b{display:block;font-size:16px}
+      h3{display:flex;justify-content:space-between;background:#e8e8e8;padding:6px 8px;margin:14px 0 0;page-break-after:avoid;font-size:13px}
+      table{width:100%;border-collapse:collapse}tr{page-break-inside:avoid}
+      th,td{border:1px solid #999;padding:5px 6px;text-align:left}th{background:#f3f3f3;font-size:11px}
+      .gt{background:#d0d0d0;padding:8px;margin-top:14px;font-size:14px;font-weight:bold;display:flex;justify-content:space-between}
+      .sig{display:flex;gap:40px;margin-top:44px}.sig div{flex:1;border-top:1px solid #000;text-align:center;padding-top:4px;font-size:11px}
     </style></head><body>
-      <h2>OvenX ${E(activeBranch)} — Shopping List</h2>
-      <div class="meta">Printed: ${new Date().toLocaleString('en-PK')} · By: ${E(currentStaff)}${lc ? ' · Based on closing: ' + E(lc.bizday) : ''}</div>
+      <div class="hd"><h2>OvenX ${E(activeBranch)} — Shopping List</h2><div class="meta">Printed: ${new Date().toLocaleString('en-PK')}<br>By: ${E(currentStaff)}${lc ? '<br>Based on closing: ' + E(lc.bizday) : ''}</div></div>
+      <div class="sum"><div><b>${rows.length}</b>Items to buy</div><div><b>${nOut}</b>Out of stock</div><div><b>${Object.keys(groups).length}</b>Suppliers</div><div><b>Rs ${F(grand, 0)}</b>Estimated total</div></div>
       ${sec}
-      <h3 style="background:#d8d8d8;">GRAND TOTAL (estimated): Rs ${F(grand, 0)} &nbsp;·&nbsp; ${n} items</h3>
+      <div class="gt"><span>GRAND TOTAL (estimated)</span><span>Rs ${F(grand, 0)}</span></div>
       <div class="sig"><div>Prepared by</div><div>Approved by</div><div>Purchaser</div></div>
       <script>window.onload=function(){window.print()}<\/script></body></html>`);
     w.document.close();
