@@ -13530,6 +13530,296 @@ console.log('OvenX inventory upgrade loaded');
 })();
 </script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
+
+<script id="ovenx-inventory-keyboard-addon">
+(function () {
+  'use strict';
+
+  if (window.__ovenxInventoryKeysInstalled) return;
+  window.__ovenxInventoryKeysInstalled = true;
+
+  const ROOT = '#astock-body';
+  const MODAL = '#stk-modal';
+  const css = `
+    .ox-inv-search {
+      box-sizing:border-box;width:100%;max-width:360px;padding:9px 11px;
+      margin:0 0 8px;border:1px solid #343b49;border-radius:7px;
+      background:#161b24;color:#fff;font:13px inherit;outline:none;
+    }
+    .ox-inv-search:focus,.ox-ing-search:focus {
+      border-color:#e67e22;box-shadow:0 0 0 2px rgba(230,126,34,.15);
+    }
+    .ox-ing-search {
+      box-sizing:border-box;width:100%;min-width:0;padding:8px;
+      border:1px solid #343b49;border-radius:6px;background:#161b24;
+      color:#fff;font:13px inherit;outline:none;
+    }
+    .ox-ing-options {
+      position:absolute;left:0;right:0;top:100%;max-height:210px;overflow:auto;
+      z-index:999999;background:#202631;border:1px solid #465064;
+      border-radius:6px;box-shadow:0 8px 22px #0009;
+    }
+    .ox-ing-option {padding:9px 10px;color:#eee;cursor:pointer;font-size:12px}
+    .ox-ing-option:hover,.ox-ing-option.ox-active {background:#9b3b30;color:#fff}
+    .ox-ing-empty {padding:9px 10px;color:#9aa0b0;font-size:12px}
+    .ox-inv-hidden-select {display:none!important}
+  `;
+  const style = document.createElement('style');
+  style.textContent = css;
+  document.head.appendChild(style);
+
+  const root = () => document.querySelector(ROOT);
+  const visible = el => !!(el && el.getClientRects().length && !el.disabled);
+  const norm = s => String(s || '').toLowerCase().trim();
+
+  // Search each table independently, without changing its data or save logic.
+  function addTableSearch(table) {
+    if (!table || table.dataset.oxSearchReady) return;
+    if (!table.querySelector('tbody')) return;
+    table.dataset.oxSearchReady = '1';
+
+    const bar = document.createElement('input');
+    bar.type = 'search';
+    bar.className = 'ox-inv-search';
+    bar.placeholder = 'Search this table… (item, supplier, date)';
+    bar.setAttribute('aria-label', 'Search this inventory table');
+
+    table.parentNode.insertBefore(bar, table);
+    bar.addEventListener('input', function () {
+      const q = norm(bar.value);
+      table.querySelectorAll('tbody tr').forEach(tr => {
+        tr.style.display = !q || norm(tr.innerText).includes(q) ? '' : 'none';
+      });
+    });
+  }
+
+  // Also search the GRN/history cards if they are displayed without a table.
+  function addHistorySearch() {
+    const r = root();
+    if (!r || !r.querySelector('details')) return;
+    if (r.querySelector('[data-ox-history-search]')) return;
+
+    const bar = document.createElement('input');
+    bar.type = 'search';
+    bar.className = 'ox-inv-search';
+    bar.placeholder = 'Search count history by date, staff or item…';
+    bar.dataset.oxHistorySearch = '1';
+
+    const first = r.querySelector('details');
+    if (first) first.parentNode.insertBefore(bar, first);
+
+    bar.addEventListener('input', function () {
+      const q = norm(bar.value);
+      r.querySelectorAll('details').forEach(d => {
+        d.style.display = !q || norm(d.innerText).includes(q) ? '' : 'none';
+      });
+    });
+  }
+
+  // Turn each GRN ingredient selector into a type-to-search picker.
+  function makeIngredientSearch(sel) {
+    if (!sel || sel.dataset.oxSearchReady) return;
+    sel.dataset.oxSearchReady = '1';
+    sel.classList.add('ox-inv-hidden-select');
+
+    const host = sel.parentElement;
+    if (!host) return;
+    if (!host.style.position) host.style.position = 'relative';
+
+    const input = document.createElement('input');
+    input.type = 'search';
+    input.className = 'ox-ing-search';
+    input.placeholder = 'Type ingredient name…';
+    input.autocomplete = 'off';
+    input.setAttribute('aria-label', 'Search ingredients');
+
+    const list = document.createElement('div');
+    list.className = 'ox-ing-options';
+    list.style.display = 'none';
+    list.setAttribute('role', 'listbox');
+
+    host.insertBefore(input, sel);
+    host.appendChild(list);
+
+    let matches = [];
+    let active = 0;
+
+    function options(q) {
+      const all = Array.from(sel.options).filter(o => o.value);
+      const term = norm(q);
+      matches = all.filter(o => !term || norm(o.textContent).includes(term));
+      active = 0;
+      list.innerHTML = '';
+
+      if (!matches.length) {
+        const empty = document.createElement('div');
+        empty.className = 'ox-ing-empty';
+        empty.textContent = 'No matching ingredient';
+        list.appendChild(empty);
+      } else {
+        matches.slice(0, 80).forEach((o, i) => {
+          const item = document.createElement('div');
+          item.className = 'ox-ing-option' + (i === active ? ' ox-active' : '');
+          item.textContent = o.textContent;
+          item.setAttribute('role', 'option');
+          item.addEventListener('mousedown', e => {
+            e.preventDefault();
+            choose(o);
+          });
+          list.appendChild(item);
+        });
+      }
+      list.style.display = 'block';
+    }
+
+    function choose(option) {
+      sel.value = option.value;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      input.value = option.textContent.trim();
+      list.style.display = 'none';
+    }
+
+    function move(step) {
+      if (!matches.length) return;
+      active = (active + step + matches.length) % matches.length;
+      list.querySelectorAll('.ox-ing-option').forEach((el, i) => {
+        el.classList.toggle('ox-active', i === active);
+      });
+      const current = list.querySelector('.ox-active');
+      if (current) current.scrollIntoView({ block: 'nearest' });
+    }
+
+    input.addEventListener('focus', () => options(input.value));
+    input.addEventListener('input', () => options(input.value));
+    input.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault(); if (list.style.display !== 'block') options(input.value);
+        move(1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault(); move(-1);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (matches.length) choose(matches[active] || matches[0]);
+        else list.style.display = 'none';
+        focusNext(input);
+      } else if (e.key === 'Escape') {
+        list.style.display = 'none';
+      }
+    });
+    input.addEventListener('blur', () => {
+      setTimeout(() => { list.style.display = 'none'; }, 150);
+    });
+
+    // Keep the displayed search text in sync if an existing function sets the select.
+    sel.addEventListener('change', () => {
+      const selected = sel.options[sel.selectedIndex];
+      if (selected && selected.value) input.value = selected.textContent.trim();
+    });
+  }
+
+  function focusables(scope) {
+    return Array.from(scope.querySelectorAll(
+      'input:not([type="hidden"]):not(.ox-inv-hidden-select),select:not(.ox-inv-hidden-select),textarea,button'
+    )).filter(visible);
+  }
+
+  function focusNext(el) {
+    const scope = el.closest(MODAL) || root() || document;
+    const items = focusables(scope);
+    const i = items.indexOf(el);
+    if (i >= 0 && items[i + 1]) {
+      items[i + 1].focus();
+      if (items[i + 1].select) items[i + 1].select();
+    }
+  }
+
+  function saveButton(scope) {
+    if (!scope) return null;
+    const buttons = Array.from(scope.querySelectorAll('button')).filter(visible);
+    return buttons.find(b => /save|submit/i.test(b.textContent)) || null;
+  }
+
+  function runSave() {
+    const modal = document.querySelector(MODAL);
+    if (modal && visible(modal)) {
+      const b = saveButton(modal);
+      if (b) { b.click(); return true; }
+    }
+
+    const r = root();
+    if (r) {
+      const b = Array.from(r.querySelectorAll('button')).find(b =>
+        visible(b) && /save.*count|save.*closing|save physical/i.test(b.textContent)
+      );
+      if (b) { b.click(); return true; }
+    }
+    return false;
+  }
+
+  // Enter moves through fields. Ctrl+S saves the active inventory form.
+  document.addEventListener('keydown', function (e) {
+    const r = root();
+    const inInventory = r && (r.contains(e.target) || document.querySelector(MODAL)?.contains(e.target));
+    if (!inInventory) return;
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      runSave();
+      return;
+    }
+
+    if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    const el = e.target;
+    if (el.matches('textarea,button')) return;
+    if (el.matches('.ox-ing-search')) return; // picker handles Enter itself
+    if (el.matches('input[type="search"]')) return;
+
+    if (el.matches('input,select')) {
+      e.preventDefault();
+      focusNext(el);
+    }
+  }, true);
+
+  // Keep search bars and searchable ingredient pickers working after tab changes/rerenders.
+function enhance() {
+  const r = root();
+
+  if (r) {
+    r.querySelectorAll('table').forEach(addTableSearch);
+    addHistorySearch();
+  }
+
+  // GRN ingredient selectors are inside #stk-modal,
+  // which may be outside #astock-body.
+  document.querySelectorAll('#stk-modal select.stk-gs')
+    .forEach(makeIngredientSearch);
+}
+
+const observer = new MutationObserver(enhance);
+
+function start() {
+  enhance();
+
+  // Watch the entire page so newly-created GRN rows are detected.
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true
+  });
+}
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start, { once: true });
+  } else {
+    start();
+  }
+
+  // Re-check when the Inventory view is opened or refreshed.
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('button')) setTimeout(enhance, 80);
+  }, true);
+})();
+</script>
+
 </body>
 </html>
 <script>
