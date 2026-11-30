@@ -13442,7 +13442,8 @@ function repRow(i, edit) {
     <td class="rp-x" style="${_stkTd}text-align:right;font-weight:700;">${R(k.x)}</td></tr>`;
 }
 function repHTML(c) {
-  const its = _stk.closingItems.filter(i => i.closing_id === c.id && (i.counted || N(i.posconsumed) > 0 || N(i.grntoday) > 0)), edit = !!_stk.repEdit;
+  const its = _stk.closingItems.filter(i => i.closing_id === c.id && i.counted), edit = !!_stk.repEdit;
+if (!edit) its.forEach(i => { i.grntoday = grnFor(i.ingredient_id, c.bizday); });
   const tot = its.reduce((s, i) => s + calcRow(i).x, 0), posCost = its.reduce((s, i) => s + N(i.posconsumed) * N(i.costperunit), 0);
   return `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
       ${stat('Business day', E(c.bizday), '#8e44ad')}${stat('Items counted', its.length, '#2980b9')}${stat('POS consumption cost', R(posCost), '#5dade2')}
@@ -13489,7 +13490,7 @@ async function fwdRecalc(day) {
 window.stkRepSave = async function (cid) {
   const c = _stk.closing.find(x => x.id === cid); if (!c) return;
   if (!confirm('Save these changes? Later closings will be recalculated and live stock updated.')) return;
-  const its = _stk.closingItems.filter(i => i.closing_id === cid && (i.counted || N(i.posconsumed) > 0 || N(i.grntoday) > 0));
+  const its = _stk.closingItems.filter(i => i.closing_id === cid && i.counted);
   let tot = 0;
   for (const i of its) {
     const tr = document.querySelector(`#rp-table tr[data-iid="${i.id}"]`); if (!tr) continue;
