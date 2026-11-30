@@ -14158,3 +14158,127 @@ function enterInventoryOnlyMode(){
   };
 })();
 </script>
+<script id="stock-live-sync">
+(function () {
+  'use strict';
+  const N = _stkN;
+  const dayOf = () => (document.getElementById('stk-c-day') || {}).value;
+  const inCount = () => _stk.view === 'close' && !!document.getElementById('stk-c-day');
+  const me = () => (currentStaff || '') + '@' + DEVICE_CODE;
+  const timers = {};
+  let warned = false;
+
+  /* ── 1) push every typed value as a draft ── */
+  document.addEventListener('input', function (e) {
+    const el = e.target;
+    if (!el.matches || !el.matches('.stk-cph,.stk-co')) return;
+    const tr = el.closest('tr[data-id]');
+    if (!tr || !inCount()) return;
+    clearTimeout(timers[tr.dataset.id]);
+    timers[tr.dataset.id] = setTimeout(() => pushDraft(tr), 500);
+  }, true);
+
+  async function pushDraft(tr) {
+    if (!sb || !isOnline || !inCount()) return;
+    const ph = tr.querySelector('.stk-cph').value;
+    const row = {
+      branch: activeBranch, bizday: dayOf(), ingredient_id: tr.dataset.id,
+      opening: N(tr.querySelector('.stk-co').value),
+      physical: ph === '' ? null : N(ph),
+      updated_by: me(), updated_at: new Date().toISOString()
+    };
+    try {
+      const { error } = await sb.from('pos_closing_draft').upsert([row], { onConflict: 'branch,bizday,ingredient_id' });
+      if (error) throw error;
+    } catch (e) {
+      if (!warned) { warned = true; showToast('Live draft not saved — run the pos_closing_draft SQL', 'error'); }
+    }
+  }
+
+  /* ── 2) apply a draft to the screen ── */
+  function applyDraft(d, force) {
+    const tr = document.querySelector('#astock-body tr[data-id="' + String(d.ingredient_id).replace(/"/g, '') + '"]');
+    if (!tr) return;
+    const ph = tr.querySelector('.stk-cph'), op = tr.querySelector('.stk-co');
+    if (force || document.activeElement !== ph) ph.value = d.physical == null ? '' : d.physical;
+    if (d.opening != null && (force || document.activeElement !== op)) op.value = d.opening;
+    window.stkCloseCalc(ph);
+    if (!force) {
+      ph.title = 'Updated by ' + String(d.updated_by || '').split('@')[0];
+      ph.style.outline = '2px solid #27ae60';
+      setTimeout(() => { ph.style.outline = ''; }, 1500);
+    }
+  }
+  async function loadDrafts() {
+    if (!sb || !inCount()) return;
+    const day = dayOf();
+    try {
+      const { data } = await sb.from('pos_closing_draft').select('*').eq('branch', activeBranch).eq('bizday', day);
+      (data || []).forEach(d => applyDraft(d, true));
+    } catch (e) {}
+  }
+  const origLoadPOS = window.stkCloseLoadPOS;
+  window.stkCloseLoadPOS = async function () {
+    await origLoadPOS.apply(this, arguments);
+    await loadDrafts();
+  };
+
+  /* ── 3) clear drafts once the count is really saved ── */
+  const origSave = window.stkCloseSave;
+  window.stkCloseSave = async function () {
+    const day = dayOf();
+    await origSave.apply(this, arguments);
+    const c = _stk.closing.find(x => x.bizday === day);
+    if (c && Date.now() - new Date(c.created_at).getTime() < 90000) {
+      try { await sb.from('pos_closing_draft').delete().eq('branch', activeBranch).eq('bizday', day); } catch (e) {}
+    }
+  };
+
+  /* ── 4) realtime subscriptions ── */
+  const pend = { data: false, closing: false, pos: false };
+  let subscribed = false, tmr = null;
+  function schedule() { clearTimeout(tmr); tmr = setTimeout(refresh, 2000); }
+  function mark(k) { pend[k] = true; schedule(); }
+
+  async function refresh() {
+    const panel = document.getElementById('analytics-panel'), tab = document.getElementById('astock');
+    if (!panel || panel.style.display === 'none' || !tab || tab.style.display === 'none') {
+      pend.data = pend.closing = pend.pos = false; return;
+    }
+    const a = document.activeElement;
+    const typing = a && document.getElementById('astock-body').contains(a) && a.matches('input,select,textarea');
+    if (typing || document.getElementById('stk-modal').style.display === 'flex' || _stk.repEdit) { schedule(); return; }
+    const p = Object.assign({}, pend); pend.data = pend.closing = pend.pos = false;
+    if (_stk.view === 'close') {
+      if (p.closing) { await stkLoad(); stkRender(); }       // drafts are re-applied after render
+      else if (p.pos) await window.stkCloseLoadPOS();
+    } else if (p.data || p.closing || p.pos) {
+      await stkLoad(); stkRender();
+    }
+  }
+
+  function subscribe() {
+    if (subscribed || !sb) return;
+    subscribed = true;
+    const ch = sb.channel('stk-live');
+    ch.on('postgres_changes', { event: '*', schema: 'public', table: 'pos_closing_draft', filter: 'branch=eq.' + activeBranch }, p => {
+      const d = p.new;
+      if (p.eventType === 'DELETE' || !d || !inCount() || d.bizday !== dayOf()) return;
+      if (String(d.updated_by || '').endsWith('@' + DEVICE_CODE)) return;   // my own echo
+      applyDraft(d, false);
+    });
+    ['pos_ingredients', 'pos_grn', 'pos_grn_items'].forEach(t =>
+      ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => { if (_stk.view !== 'close') mark('data'); }));
+    ['pos_closing', 'pos_closing_items'].forEach(t =>
+      ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => mark('closing')));
+    ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'pos_consumption', filter: 'branch=eq.' + activeBranch }, () => mark('pos'));
+    ch.subscribe();
+  }
+
+  const origOpen = window.stkOpen;
+  window.stkOpen = async function () {
+    subscribe();
+    return origOpen.apply(this, arguments);
+  };
+})();
+</script>
