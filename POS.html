@@ -12869,5 +12869,801 @@ const startVal = prevD + 'T' + String(BIZ_DAY_START_HOUR).padStart(2, '0') + ':0
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
+<script>
+/* ═══════════════════════════════════════════════════════════════
+   OvenX inventory upgrade (Crustify-style)
+   Paste inside a NEW <script> tag just before </body>, after all
+   existing scripts. Run the SQL from the chat first.
+   Everything is wrapped in an IIFE and replaces the old stock
+   functions via window.*, so nothing collides with existing names.
+   ═══════════════════════════════════════════════════════════════ */
+(function () {
+'use strict';
+
+const E = s => _stkEsc(s), N = _stkN, F = _stkF, R = _stkRs;
+const PK = iso => new Date(new Date(iso).getTime() + 5 * 3600000).toISOString().slice(0, 16);
+const CATS = ['general','meat','chicken','dairy','cheese','vegetables','bread','sauce','spices','oil','flour','frozen','beverages','packaging','cleaning'];
+const cap = c => { c = c || 'general'; return c.charAt(0).toUpperCase() + c.slice(1); };
+const pill = (t, c) => `<span style="padding:2px 9px;border-radius:10px;font-size:11px;font-weight:800;background:${c}22;color:${c};white-space:nowrap;">${t}</span>`;
+const stat = (l, v, c) => `<div style="${_stkCard}min-width:150px;flex:1;border-left:4px solid ${c};"><div style="font-size:10px;color:#555d70;font-weight:800;letter-spacing:1px;text-transform:uppercase;">${l}</div><div style="font-size:20px;font-weight:800;margin-top:2px;">${v}</div></div>`;
+let charts = {};
+_stk.view = 'dash';
+
+async function dl(wb, name) {
+  const buf = await wb.xlsx.writeBuffer();
+  const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  const a = document.createElement('a'); a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+}
+function needExcel() { if (typeof ExcelJS === 'undefined') { showToast('Excel library not loaded — refresh', 'error'); return true; } return false; }
+
+// Kitchen vs POS: positive = more left the shelf than was sold (waste/leak), negative = sold more than stock moved
+function diffBadge(d) {
+  if (Math.abs(d) < 0.0005) return pill('0', '#27ae60');
+  return d > 0 ? pill('+' + F(d, 3), '#c0392b') : pill(F(d, 3), '#2980b9');
+}
+
+/* ───────────── LOAD ───────────── */
+window.stkLoad = async function () {
+  if (!sb) return;
+  const br = activeBranch;
+  try {
+    const [ing, grn, gi, cl, ci] = await Promise.all([
+      sb.from('pos_ingredients').select('*').order('name'),
+      sb.from('pos_grn').select('*').eq('branch', br).order('bizday', { ascending: false }).limit(500),
+      sb.from('pos_grn_items').select('*').eq('branch', br).order('created_at', { ascending: false }).limit(5000),
+      sb.from('pos_closing').select('*').eq('branch', br).order('bizday', { ascending: false }).limit(200),
+      sb.from('pos_closing_items').select('*').eq('branch', br).order('created_at', { ascending: false }).limit(12000)
+    ]);
+    _stk.err = ing.error || grn.error || gi.error || cl.error || ci.error || null;
+    _stk.ingAll = ing.data || [];
+    _stk.ing = _stk.ingAll.filter(i => i.is_active !== false);
+    _stk.grn = grn.data || []; _stk.grnItems = gi.data || [];
+    _stk.closing = cl.data || []; _stk.closingItems = ci.data || [];
+  } catch (e) { _stk.err = e; }
+};
+
+window.stkRender = function () {
+  const body = document.getElementById('astock-body'); if (!body) return;
+  if (_stk.err) { body.innerHTML = _stkSetupMsg(_stk.err); return; }
+  const tabs = [['dash', '📊 Dashboard'], ['ing', '📦 Ingredients'], ['grn', '📥 GRN'], ['mon', '📅 Monthly GRN'], ['close', '🌙 Night Count'], ['hist', '📋 Closing Report']];
+  let h = '<div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;align-items:center;">' +
+    tabs.map(t => `<button onclick="stkView('${t[0]}')" style="${_stkBtn(_stk.view === t[0] ? '#c0392b' : '#242830', _stk.view === t[0] ? '#fff' : '#9aa0b0')}">${t[1]}</button>`).join('') +
+    `<button onclick="stkOpen()" style="${_stkBtn('#242830', '#9aa0b0')}margin-left:auto;">↻ Refresh</button></div>`;
+  const v = _stk.view;
+  h += v === 'dash' ? dashHTML() : v === 'ing' ? ingHTML() : v === 'grn' ? grnHTML() : v === 'mon' ? monHTML() : v === 'close' ? closeHTML() : histHTML();
+  body.innerHTML = h;
+  if (v === 'dash') dashCharts();
+  if (v === 'close') window.stkCloseLoadPOS();
+};
+
+/* ═════════════ 1) DASHBOARD ═════════════ */
+function dashHTML() {
+  const act = _stk.ing, st = i => _stkStatus(i)[0];
+  const low = act.filter(i => st(i) === 'Low'), out = act.filter(i => st(i) === 'Out');
+  const appr = act.filter(i => { const m = N(i.minlevel); return m > 0 && st(i) === 'OK' && N(i.currentstock) <= m * 1.3; });
+  const val = act.reduce((s, i) => s + Math.max(0, N(i.currentstock)) * N(i.costperunit), 0);
+  const today = todayKey();
+  const gt = _stk.grn.filter(g => g.bizday === today);
+  const grnTot = gt.reduce((s, g) => s + N(g.grandtotal), 0);
+  const lastC = _stk.closing[0];
+  const lastItems = lastC ? _stk.closingItems.filter(i => i.closing_id === lastC.id && i.counted) : [];
+  const varItems = lastItems.filter(i => Math.abs(N(i.variance)) > 0.0005)
+    .sort((a, b) => Math.abs(N(b.variancecost)) - Math.abs(N(a.variancecost)));
+  const diffCost = lastItems.reduce((s, i) => s - N(i.variance) * N(i.costperunit), 0);
+  const row = (name, right, sub, c) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 10px;border-left:3px solid ${c};background:#242830;border-radius:8px;margin-bottom:6px;">
+    <div><div style="font-weight:700;font-size:13px;">${E(name)}</div><div style="font-size:11px;color:#9aa0b0;">${sub}</div></div><div style="text-align:right;font-size:12px;font-weight:700;">${right}</div></div>`;
+  const more = (arr, n) => arr.length > n ? `<div style="font-size:11px;color:#555d70;">+${arr.length - n} more</div>` : '';
+  const lowL = [...out, ...low];
+  const head = t => `<div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:#9aa0b0;margin:0 0 8px;">${t}</div>`;
+  const box = id => `<div style="${_stkCard}"><div style="position:relative;height:220px;"><canvas id="${id}"></canvas></div></div>`;
+  return `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      ${stat('Ingredients', act.length, '#8e44ad')}${stat('Low stock', low.length, '#e67e22')}${stat('Stock out', out.length, '#c0392b')}${stat('Inventory value', R(val), '#27ae60')}
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      ${stat('GRN today', R(grnTot) + `<div style="font-size:11px;color:#9aa0b0;font-weight:600;">${gt.length} deliveries</div>`, '#2980b9')}
+      ${stat('Last closing', lastC ? E(lastC.bizday) + `<div style="font-size:11px;color:#9aa0b0;font-weight:600;">by ${E(lastC.closedby || '—')}</div>` : 'None yet', '#d4af37')}
+      ${stat('Kitchen vs POS (last closing)', `<span style="color:${diffCost > 0.5 ? '#c0392b' : '#27ae60'}">${R(diffCost)}</span><div style="font-size:11px;color:#9aa0b0;font-weight:600;">cost of unexplained loss</div>`, '#c0392b')}
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-bottom:12px;">
+      <div style="${_stkCard}">${head('Low / out of stock')}${lowL.slice(0, 8).map(i => row(i.name, F(i.currentstock, 2) + ' / ' + F(i.minlevel, 2) + ' ' + E(i.unit), st(i) === 'Out' ? 'Out of stock' : 'Short by ' + F(N(i.minlevel) - N(i.currentstock), 2), st(i) === 'Out' ? '#c0392b' : '#e67e22')).join('') || '<div style="color:#27ae60;font-size:12px;">All stocked ✓</div>'}${more(lowL, 8)}</div>
+      <div style="${_stkCard}">${head('Approaching reorder point')}${appr.slice(0, 8).map(i => row(i.name, F(i.currentstock, 2) + ' ' + E(i.unit), 'Min ' + F(i.minlevel, 2), '#2980b9')).join('') || '<div style="font-size:12px;color:#555d70;">Nothing close to its minimum.</div>'}${more(appr, 8)}</div>
+      <div style="${_stkCard}">${head('Unexplained variance — last closing')}${varItems.slice(0, 8).map(i => { const d = -N(i.variance); return row(i.itemname, diffBadge(d) + ' ' + E(i.unit), 'Cost ' + R(d * N(i.costperunit)), d > 0 ? '#c0392b' : '#2980b9'); }).join('') || '<div style="font-size:12px;color:#555d70;">No variance in the latest closing.</div>'}${more(varItems, 8)}</div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;">
+      ${box('stk-ch-health')}${box('stk-ch-trend')}${box('stk-ch-cat')}${box('stk-ch-top')}
+    </div>`;
+}
+
+function dashCharts() {
+  if (typeof Chart === 'undefined') return;
+  Object.values(charts).forEach(c => c.destroy()); charts = {};
+  const tick = { color: '#9aa0b0' }, grid = { color: 'rgba(255,255,255,0.05)' };
+  const mk = (id, cfg) => { const el = document.getElementById(id); if (el) charts[id] = new Chart(el, cfg); };
+  const title = t => ({ display: true, text: t, color: '#9aa0b0' });
+  const base = (t, extra) => Object.assign({ responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, title: title(t) } }, extra || {});
+  const act = _stk.ing, st = i => _stkStatus(i)[0];
+  mk('stk-ch-health', { type: 'doughnut',
+    data: { labels: ['Normal', 'Low', 'Out'], datasets: [{ data: [act.filter(i => st(i) === 'OK').length, act.filter(i => st(i) === 'Low').length, act.filter(i => st(i) === 'Out').length], backgroundColor: ['#27ae60', '#e67e22', '#c0392b'], borderWidth: 0 }] },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { title: title('Stock health'), legend: { position: 'bottom', labels: { color: '#9aa0b0' } } } } });
+
+  const byC = {};
+  _stk.closingItems.forEach(i => { (byC[i.closing_id] = byC[i.closing_id] || []).push(i); });
+  const tr = [..._stk.closing].sort((a, b) => a.bizday.localeCompare(b.bizday)).slice(-14);
+  mk('stk-ch-trend', { type: 'line',
+    data: { labels: tr.map(c => c.bizday.slice(5)), datasets: [{ data: tr.map(c => Math.round((byC[c.id] || []).reduce((s, i) => s + N(i.posconsumed) * N(i.costperunit), 0))), borderColor: '#c0392b', backgroundColor: 'rgba(192,57,43,0.15)', fill: true, tension: 0.3 }] },
+    options: base('POS consumption cost — last 14 closings', { scales: { x: { ticks: tick, grid }, y: { ticks: tick, grid } } }) });
+
+  const cat = {};
+  act.forEach(i => { const k = cap(i.category); cat[k] = (cat[k] || 0) + Math.max(0, N(i.currentstock)) * N(i.costperunit); });
+  const ce = Object.entries(cat).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  mk('stk-ch-cat', { type: 'bar', data: { labels: ce.map(e => e[0]), datasets: [{ data: ce.map(e => Math.round(e[1])), backgroundColor: '#8e44ad', borderRadius: 4 }] },
+    options: base('Inventory value by category (Rs)', { indexAxis: 'y', scales: { x: { ticks: tick, grid }, y: { ticks: tick, grid } } }) });
+
+  const cut = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const ids = new Set(_stk.closing.filter(c => c.bizday >= cut).map(c => c.id));
+  const tot = {};
+  _stk.closingItems.filter(i => ids.has(i.closing_id)).forEach(i => { tot[i.itemname] = (tot[i.itemname] || 0) + N(i.posconsumed) * N(i.costperunit); });
+  const te = Object.entries(tot).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  mk('stk-ch-top', { type: 'bar', data: { labels: te.map(e => e[0]), datasets: [{ data: te.map(e => Math.round(e[1])), backgroundColor: '#d4af37', borderRadius: 4 }] },
+    options: base('Top 5 consumed by cost — 30 days (Rs)', { scales: { x: { ticks: tick, grid }, y: { ticks: tick, grid } } }) });
+}
+
+/* ═════════════ 2) INGREDIENT MASTER ═════════════ */
+function ingHTML() {
+  const act = _stk.ing, low = act.filter(i => _stkStatus(i)[0] !== 'OK').length;
+  const val = act.reduce((s, i) => s + Math.max(0, N(i.currentstock)) * N(i.costperunit), 0);
+  const cats = [...new Set(_stk.ingAll.map(i => i.category || 'general'))].sort();
+  return `<div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
+      ${stat('Items', act.length, '#8e44ad')}${stat('Low / out', low, low ? '#e67e22' : '#27ae60')}${stat('Stock value', R(val), '#27ae60')}
+      <div style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <input placeholder="Search…" value="${E(_stk.q || '')}" oninput="_stk.q=this.value;stkIngTable()" style="${_stkInp}width:150px;">
+        <select onchange="_stk.cat=this.value;stkIngTable()" style="${_stkInp}"><option value="">All categories</option>${cats.map(c => `<option value="${E(c)}" ${_stk.cat === c ? 'selected' : ''}>${E(cap(c))}</option>`).join('')}</select>
+        <select onchange="_stk.stt=this.value;stkIngTable()" style="${_stkInp}"><option value="">All status</option><option value="OK" ${_stk.stt === 'OK' ? 'selected' : ''}>Normal</option><option value="Low" ${_stk.stt === 'Low' ? 'selected' : ''}>Low</option><option value="Out" ${_stk.stt === 'Out' ? 'selected' : ''}>Out</option></select>
+        <label style="font-size:12px;color:#9aa0b0;"><input type="checkbox" ${_stk.inact ? 'checked' : ''} onchange="_stk.inact=this.checked;stkIngTable()"> show inactive</label>
+        <button onclick="stkExportIng()" style="${_stkBtn('#242830', '#9aa0b0')}">📊 Export</button>
+        <button onclick="stkEditIng('')" style="${_stkBtn('#27ae60')}">+ Ingredient</button>
+        <button onclick="stkImportSeed()" style="${_stkBtn('#2980b9')}">📥 Import from Excel</button>
+        <button onclick="stkLinkCheck()" style="${_stkBtn('#8e44ad')}">🔗 Check links</button>
+      </div></div><div id="stk-ing-tbl">${window._stkIngTableHTML()}</div>`;
+}
+window._stkIngHTML = ingHTML;
+window._stkIngTableHTML = function () {
+  const q = (_stk.q || '').toLowerCase();
+  let list = _stk.ingAll.filter(i => (_stk.inact || i.is_active !== false) &&
+    (!q || String(i.name).toLowerCase().includes(q) || String(i.supplier || '').toLowerCase().includes(q)) &&
+    (!_stk.cat || (i.category || 'general') === _stk.cat));
+  if (_stk.stt) list = list.filter(i => _stkStatus(i)[0] === _stk.stt);
+  let h = '<div style="' + _stkCard + 'padding:0;overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><tr>' +
+    ['Ingredient', 'Category', 'Unit', 'In stock', 'Min', 'Cost / unit', 'Value', 'Status', ''].map(x => `<th style="${_stkTh}">${x}</th>`).join('') + '</tr>';
+  list.forEach(i => {
+    const off = i.is_active === false, s = off ? ['Inactive', '#555d70'] : _stkStatus(i);
+    h += `<tr style="${off ? 'opacity:.55;' : ''}"><td style="${_stkTd}"><div style="font-weight:700;">${E(i.name)}</div><div style="font-size:11px;color:#555d70;">${E(i.supplier || '—')}${i.location ? ' · ' + E(i.location) : ''}</div></td>
+      <td style="${_stkTd}">${pill(E(cap(i.category)), '#2980b9')}</td><td style="${_stkTd}color:#9aa0b0;">${E(i.unit)}</td>
+      <td style="${_stkTd}font-weight:800;">${F(i.currentstock, 3)}</td><td style="${_stkTd}color:#9aa0b0;">${F(i.minlevel, 3)}</td>
+      <td style="${_stkTd}">${F(i.costperunit)}</td><td style="${_stkTd}">${R(N(i.currentstock) * N(i.costperunit))}</td>
+      <td style="${_stkTd}">${pill(s[0], s[1])}</td>
+      <td style="${_stkTd}text-align:right;white-space:nowrap;"><button onclick="stkEditIng('${E(i.id)}')" style="${_stkBtn('#242830', '#9aa0b0')}padding:4px 10px;">Edit</button>
+        <button onclick="stkDeactivate('${E(i.id)}')" style="${_stkBtn(off ? 'rgba(39,174,96,0.15)' : 'rgba(192,57,43,0.15)', off ? '#27ae60' : '#c0392b')}padding:4px 10px;">${off ? 'Reactivate' : 'Deactivate'}</button></td></tr>`;
+  });
+  if (!list.length) h += `<tr><td colspan="9" style="${_stkTd}text-align:center;color:#555d70;">No ingredients match.</td></tr>`;
+  return h + '</table></div>';
+};
+window.stkIngTable = function () { const el = document.getElementById('stk-ing-tbl'); if (el) el.innerHTML = window._stkIngTableHTML(); };
+
+window.stkEditIng = function (id) {
+  const i = _stk.ingAll.find(x => String(x.id) === String(id)) || {};
+  const m = document.getElementById('stk-modal'), w = `style="${_stkInp}width:100%;box-sizing:border-box;"`;
+  m.innerHTML = `<div style="${_stkCard}width:min(460px,92vw);max-height:90vh;overflow-y:auto;">
+    <div style="font-size:15px;font-weight:800;margin-bottom:12px;">${id ? 'Edit' : 'Add'} Ingredient</div>
+    <div style="display:grid;gap:10px;">
+      ${_stkLbl('Ingredient name', `<input id="stk-i-name" value="${E(i.name || '')}" ${w}>`)}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        ${_stkLbl('Category', `<select id="stk-i-cat" ${w}>${CATS.map(c => `<option value="${c}" ${(i.category || 'general') === c ? 'selected' : ''}>${cap(c)}</option>`).join('')}</select>`)}
+        ${_stkLbl('Unit', `<select id="stk-i-unit" ${w}>${_STK_UNITS.map(u => `<option ${String(i.unit || 'kg') === u ? 'selected' : ''}>${u}</option>`).join('')}</select>`)}
+        ${_stkLbl('Cost per unit (Rs)', `<input id="stk-i-cost" type="number" step="any" min="0" value="${i.costperunit != null ? i.costperunit : ''}" ${w}>`)}
+        ${_stkLbl('Current stock', `<input id="stk-i-stock" type="number" step="any" value="${i.currentstock != null ? i.currentstock : ''}" ${w}>`)}
+        ${_stkLbl('Low-stock alert at', `<input id="stk-i-min" type="number" step="any" min="0" value="${i.minlevel != null ? i.minlevel : ''}" ${w}>`)}
+        ${_stkLbl('Supplier', `<input id="stk-i-sup" value="${E(i.supplier || '')}" ${w}>`)}
+      </div>
+      ${_stkLbl('Storage location', `<input id="stk-i-loc" placeholder="e.g. Cold storage A" value="${E(i.location || '')}" ${w}>`)}
+    </div>
+    <div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end;">
+      ${id ? `<button onclick="stkDeactivate('${E(id)}')" style="${_stkBtn('rgba(192,57,43,0.15)', '#c0392b')}margin-right:auto;">${i.is_active === false ? 'Reactivate' : 'Deactivate'}</button>` : ''}
+      <button onclick="stkCloseModal()" style="${_stkBtn('#242830', '#9aa0b0')}">Cancel</button>
+      <button onclick="stkSaveIng('${E(id)}')" style="${_stkBtn('#27ae60')}">Save</button></div></div>`;
+  m.style.display = 'flex';
+};
+window.stkSaveIng = async function (id) {
+  const name = document.getElementById('stk-i-name').value.trim();
+  if (!name) { showToast('Name required', 'error'); return; }
+  if (!id && _stk.ingAll.some(x => ingCanon(x.name) === ingCanon(name))) { showToast('An ingredient with this name already exists (maybe inactive — check "show inactive")', 'error'); return; }
+  const rec = {
+    name, category: document.getElementById('stk-i-cat').value, unit: document.getElementById('stk-i-unit').value,
+    costperunit: N(document.getElementById('stk-i-cost').value), currentstock: N(document.getElementById('stk-i-stock').value),
+    minlevel: N(document.getElementById('stk-i-min').value), supplier: document.getElementById('stk-i-sup').value.trim(),
+    location: document.getElementById('stk-i-loc').value.trim(), is_active: true, updatedat: new Date().toISOString()
+  };
+  let res;
+  if (id) res = await sbWrite('pos_ingredients', 'update', rec, { eq: [['id', id]] });
+  else { rec.id = genId(); res = await sbWrite('pos_ingredients', 'insert', [rec]); }
+  if (res.error) { showToast('Save failed: ' + res.error + ' (did you run the SQL?)', 'error'); return; }
+  _ingIndex.loadedAt = 0; stkCloseModal(); showToast('Saved');
+  if (typeof loadInvIngredients === 'function') loadInvIngredients();
+  stkOpen();
+};
+window.stkDeactivate = async function (id) {
+  const i = _stk.ingAll.find(x => String(x.id) === String(id)); if (!i) return;
+  const on = i.is_active === false;
+  if (!confirm(on ? 'Reactivate "' + i.name + '"?' : 'Deactivate "' + i.name + '"? History is kept; it disappears from GRN/count lists and stops deducting.')) return;
+  const res = await sbWrite('pos_ingredients', 'update', { is_active: on, updatedat: new Date().toISOString() }, { eq: [['id', id]] });
+  if (res.error) { showToast('Failed: ' + res.error, 'error'); return; }
+  _ingIndex.loadedAt = 0; stkCloseModal();
+  if (typeof loadInvIngredients === 'function') loadInvIngredients();
+  stkOpen();
+};
+window.stkExportIng = async function () {
+  if (needExcel()) return;
+  const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Ingredients');
+  ws.columns = ['Name', 'Category', 'Unit', 'In stock', 'Min level', 'Cost/unit', 'Value', 'Supplier', 'Location', 'Active'].map(h => ({ header: h, width: 16 }));
+  ws.getRow(1).font = { bold: true };
+  _stk.ingAll.forEach(i => ws.addRow([i.name, cap(i.category), i.unit, N(i.currentstock), N(i.minlevel), N(i.costperunit), N(i.currentstock) * N(i.costperunit), i.supplier || '', i.location || '', i.is_active === false ? 'No' : 'Yes']));
+  await dl(wb, 'ovenx_' + activeBranch + '_Ingredients_' + todayKey() + '.xlsx');
+};
+
+/* ═════════════ 3) GRN (per-line supplier, edit, print) ═════════════ */
+function grnCardsHTML() {
+  const df = _stk.gDate || '', sf = (_stk.gSup || '').toLowerCase();
+  const rows = _stk.grn.filter(g => (!df || g.bizday === df) && (!sf || String(g.supplier).toLowerCase().includes(sf)))
+    .sort((a, b) => b.bizday.localeCompare(a.bizday)).slice(0, 80);
+  if (!rows.length) return `<div style="${_stkCard}color:#555d70;text-align:center;">No GRNs found.</div>`;
+  return rows.map(g => {
+    const its = _stk.grnItems.filter(i => i.grn_id === g.id), grp = {};
+    its.forEach(i => { const s = (i.itemsupplier || '').trim() || g.supplier; (grp[s] = grp[s] || []).push(i); });
+    return `<div style="${_stkCard}margin-bottom:10px;">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+        <div><div style="font-weight:800;">${E(g.supplier)} ${Object.keys(grp).length > 1 ? pill(Object.keys(grp).length + ' suppliers', '#2980b9') : ''}</div>
+          <div style="font-size:12px;color:#9aa0b0;">${E(g.bizday)}${g.invoiceno ? ' · Invoice ' + E(g.invoiceno) : ''} · ${its.length} items</div></div>
+        <div style="text-align:right;"><div style="font-size:20px;font-weight:800;color:#27ae60;">${R(g.grandtotal)}</div>
+          <button onclick="stkGrnPrint('${E(g.id)}')" style="${_stkBtn('#242830', '#9aa0b0')}padding:4px 10px;">🖨 Print</button>
+          <button onclick="stkGrnNew('${E(g.id)}')" style="${_stkBtn('#242830', '#5dade2')}padding:4px 10px;">Edit</button>
+          <button onclick="stkGrnDelete('${E(g.id)}')" style="${_stkBtn('rgba(192,57,43,0.15)', '#c0392b')}padding:4px 10px;">Delete</button></div></div>
+      <table style="width:100%;border-collapse:collapse;"><tr>${['Item', 'Supplier', 'Qty', 'Unit cost', 'Total'].map(x => `<th style="${_stkTh}">${x}</th>`).join('')}</tr>
+      ${its.map(i => `<tr><td style="${_stkTd}font-weight:600;">${E(i.itemname)}</td><td style="${_stkTd}color:#9aa0b0;">${E((i.itemsupplier || '').trim() || g.supplier)}</td><td style="${_stkTd}">${F(i.qty, 3)} ${E(i.unit)}</td><td style="${_stkTd}">${F(i.unitcost)}</td><td style="${_stkTd}font-weight:700;">${R(i.linetotal)}</td></tr>`).join('')}</table></div>`;
+  }).join('');
+}
+function grnHTML() {
+  return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+    <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:1px;">📥 Goods Received (GRN)</div>
+    <input type="date" value="${E(_stk.gDate || '')}" onchange="_stk.gDate=this.value;stkGrnList()" style="${_stkInp}">
+    <input placeholder="Filter supplier…" value="${E(_stk.gSup || '')}" oninput="_stk.gSup=this.value;stkGrnList()" style="${_stkInp}width:160px;">
+    <button onclick="_stk.gDate='';_stk.gSup='';stkRender()" style="${_stkBtn('#242830', '#9aa0b0')}">Clear</button>
+    <button onclick="stkGrnNew()" style="${_stkBtn('#27ae60')}margin-left:auto;">+ New GRN</button></div>
+    <div id="stk-grn-list">${grnCardsHTML()}</div>`;
+}
+window._stkGrnHTML = grnHTML;
+window.stkGrnList = function () { const el = document.getElementById('stk-grn-list'); if (el) el.innerHTML = grnCardsHTML(); };
+
+window.stkGrnNew = function (editId) {
+  _stk.editGrn = editId || null;
+  const g = editId ? _stk.grn.find(x => x.id === editId) : null;
+  const m = document.getElementById('stk-modal');
+  m.innerHTML = `<div style="${_stkCard}width:min(780px,95vw);max-height:90vh;overflow-y:auto;">
+    <div style="font-size:15px;font-weight:800;margin-bottom:12px;">${g ? 'Edit' : 'New'} GRN</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px;">
+      <input id="stk-g-date" type="date" value="${g ? E(g.bizday) : todayKey()}" style="${_stkInp}">
+      <input id="stk-g-sup" placeholder="Main supplier" value="${g ? E(g.supplier) : ''}" style="${_stkInp}">
+      <input id="stk-g-inv" placeholder="Invoice no (optional)" value="${g ? E(g.invoiceno || '') : ''}" style="${_stkInp}"></div>
+    <div style="display:grid;grid-template-columns:2fr 1.2fr 1fr 1fr 28px;gap:6px;font-size:10px;font-weight:800;color:#555d70;text-transform:uppercase;margin-bottom:4px;"><div>Ingredient</div><div>Supplier</div><div>Qty</div><div>Cost/unit</div><div></div></div>
+    <div id="stk-g-rows"></div>
+    <button onclick="stkGrnAddRow()" style="${_stkBtn('#242830', '#27ae60')}margin-top:6px;">+ Add line</button>
+    <div style="margin-top:12px;display:flex;align-items:center;gap:8px;">
+      <div id="stk-g-total" style="font-weight:800;font-size:14px;">Total: Rs 0</div>
+      <button onclick="stkCloseModal()" style="${_stkBtn('#242830', '#9aa0b0')}margin-left:auto;">Cancel</button>
+      <button onclick="stkGrnSave()" style="${_stkBtn('#27ae60')}">${g ? 'Update GRN' : 'Save GRN'}</button></div></div>`;
+  m.style.display = 'flex';
+  if (g) _stk.grnItems.filter(i => i.grn_id === editId).forEach(i => window.stkGrnAddRow(i)); else window.stkGrnAddRow();
+  window.stkGrnTotal();
+};
+window.stkGrnAddRow = function (pre) {
+  const list = [..._stk.ing];
+  if (pre && !list.some(i => String(i.id) === String(pre.ingredient_id))) { const x = _stk.ingAll.find(i => String(i.id) === String(pre.ingredient_id)); if (x) list.push(x); }
+  const opts = '<option value="">— ingredient —</option>' + list.map(i => `<option value="${E(i.id)}" data-cost="${N(i.costperunit)}">${E(i.name)} (${E(i.unit)})</option>`).join('');
+  const d = document.createElement('div');
+  d.style.cssText = 'display:grid;grid-template-columns:2fr 1.2fr 1fr 1fr 28px;gap:6px;margin-bottom:6px;';
+  d.innerHTML = `<select class="stk-gs" onchange="stkGrnPick(this)" style="${_stkInp}">${opts}</select>
+    <input class="stk-gsup" placeholder="Supplier" style="${_stkInp}">
+    <input class="stk-gq" type="number" step="any" placeholder="Qty" oninput="stkGrnTotal()" style="${_stkInp}">
+    <input class="stk-gc" type="number" step="any" placeholder="Cost/unit" oninput="stkGrnTotal()" style="${_stkInp}">
+    <button onclick="this.parentNode.remove();stkGrnTotal()" style="${_stkBtn('rgba(192,57,43,0.15)', '#c0392b')}padding:0;">✕</button>`;
+  if (pre) {
+    d.querySelector('.stk-gs').value = pre.ingredient_id; d.querySelector('.stk-gsup').value = pre.itemsupplier || '';
+    d.querySelector('.stk-gq').value = pre.qty; d.querySelector('.stk-gc').value = pre.unitcost;
+  }
+  document.getElementById('stk-g-rows').appendChild(d);
+};
+
+// take a GRN's quantities back out of stock (used by delete and by edit)
+async function grnReverse(id, keepHeader) {
+  for (const i of _stk.grnItems.filter(x => x.grn_id === id)) {
+    const { data: cur } = await sb.from('pos_ingredients').select('currentstock').eq('id', i.ingredient_id).single();
+    if (cur) await sbWrite('pos_ingredients', 'update', { currentstock: N(cur.currentstock) - N(i.qty), updatedat: new Date().toISOString() }, { eq: [['id', i.ingredient_id]] });
+  }
+  await sbWrite('pos_grn_items', 'delete', null, { eq: [['grn_id', id]] });
+  if (!keepHeader) await sbWrite('pos_grn', 'delete', null, { eq: [['id', id]] });
+}
+window.stkGrnDelete = async function (id) {
+  if (!confirm('Delete this GRN and take its quantities back out of stock?')) return;
+  await grnReverse(id, false); showToast('GRN deleted'); stkOpen();
+};
+window.stkGrnSave = async function () {
+  const bizday = document.getElementById('stk-g-date').value, supplier = document.getElementById('stk-g-sup').value.trim();
+  if (!bizday) { showToast('Date required', 'error'); return; }
+  if (!supplier) { showToast('Supplier required', 'error'); return; }
+  const lines = [];
+  document.querySelectorAll('#stk-g-rows > div').forEach(r => {
+    const ing = _stk.ingAll.find(x => String(x.id) === String(r.querySelector('.stk-gs').value));
+    const qty = N(r.querySelector('.stk-gq').value), uc = N(r.querySelector('.stk-gc').value);
+    if (ing && qty > 0) lines.push({ ing, qty, uc, sup: r.querySelector('.stk-gsup').value.trim() || supplier });
+  });
+  if (!lines.length) { showToast('Add at least one line with a quantity', 'error'); return; }
+  const editId = _stk.editGrn, grnId = editId || genId(), br = activeBranch, total = lines.reduce((s, l) => s + l.qty * l.uc, 0);
+  if (editId) await grnReverse(editId, true);
+  const head = { id: grnId, branch: br, bizday, supplier, invoiceno: document.getElementById('stk-g-inv').value.trim(), grandtotal: total };
+  if (!editId) head.created_at = new Date().toISOString();
+  const h = await sbWrite('pos_grn', 'insert', [head]);
+  if (h.error) { showToast('GRN failed: ' + h.error, 'error'); return; }
+  const it = await sbWrite('pos_grn_items', 'insert', lines.map(l => ({ id: genId(), grn_id: grnId, branch: br, bizday, ingredient_id: l.ing.id, itemname: l.ing.name, qty: l.qty, unit: l.ing.unit, unitcost: l.uc, linetotal: l.qty * l.uc, itemsupplier: l.sup, created_at: new Date().toISOString() })));
+  if (it.error) { showToast('GRN items failed: ' + it.error + ' (run the SQL for itemsupplier)', 'error'); return; }
+  for (const l of lines) {
+    const { data: cur } = await sb.from('pos_ingredients').select('currentstock,costperunit').eq('id', l.ing.id).single();
+    const oldS = Math.max(0, N(cur && cur.currentstock)), oldC = N(cur && cur.costperunit), newS = N(cur && cur.currentstock) + l.qty;
+    const newC = (oldS > 0 && oldC > 0 && l.uc > 0) ? ((oldS * oldC + l.qty * l.uc) / (oldS + l.qty)) : (l.uc || oldC);
+    await sbWrite('pos_ingredients', 'update', { currentstock: newS, costperunit: newC, updatedat: new Date().toISOString() }, { eq: [['id', l.ing.id]] });
+  }
+  _stk.editGrn = null; stkCloseModal(); showToast((editId ? 'GRN updated' : 'GRN saved') + ' · ' + R(total)); stkOpen();
+};
+window.stkGrnPrint = function (id) {
+  const g = _stk.grn.find(x => x.id === id); if (!g) return;
+  const its = _stk.grnItems.filter(i => i.grn_id === id), grp = {};
+  its.forEach(i => { const s = (i.itemsupplier || '').trim() || g.supplier; (grp[s] = grp[s] || []).push(i); });
+  const sec = Object.entries(grp).map(([s, a]) => `<h3>${E(s)}</h3><table><tr><th>Item</th><th>Qty</th><th>Unit cost</th><th>Total</th></tr>${a.map(i => `<tr><td>${E(i.itemname)}</td><td>${F(i.qty, 3)} ${E(i.unit)}</td><td>${F(i.unitcost)}</td><td>${F(i.linetotal)}</td></tr>`).join('')}<tr><td colspan="3" align="right"><b>Subtotal</b></td><td><b>${F(a.reduce((x, i) => x + N(i.linetotal), 0))}</b></td></tr></table>`).join('');
+  const w = window.open('', '_blank');
+  w.document.write(`<html><head><title>GRN ${E(g.bizday)}</title><style>body{font-family:Arial;padding:24px;font-size:13px}table{width:100%;border-collapse:collapse;margin-bottom:14px}th,td{border-bottom:1px solid #ddd;padding:6px;text-align:left}h3{background:#eee;padding:6px;margin:14px 0 4px}.sig{display:flex;gap:40px;margin-top:50px}.sig div{flex:1;border-top:1px solid #000;text-align:center;padding-top:4px;font-size:11px}</style></head><body>
+    <h2>OvenX ${E(activeBranch)} — Goods Receipt Note</h2><p>Date: <b>${E(g.bizday)}</b> &nbsp; Supplier: <b>${E(g.supplier)}</b> &nbsp; Invoice: <b>${E(g.invoiceno || '—')}</b></p>${sec}
+    <h3>GRAND TOTAL: Rs ${F(g.grandtotal)}</h3><div class="sig"><div>Received by</div><div>Checked by</div><div>Approved by</div></div><script>window.print()<\/script></body></html>`);
+  w.document.close();
+};
+
+/* Monthly GRN report */
+function monRows() {
+  const m = _stk.mon || todayKey().slice(0, 7), q = (_stk.monQ || '').toLowerCase();
+  const grns = _stk.grn.filter(g => (g.bizday || '').slice(0, 7) === m), ids = new Set(grns.map(g => g.id)), map = {};
+  _stk.grnItems.filter(i => ids.has(i.grn_id)).forEach(i => {
+    const k = i.ingredient_id || i.itemname;
+    const r = map[k] = map[k] || { name: i.itemname, unit: i.unit, qty: 0, cost: 0, grns: new Set(), sups: new Set() };
+    r.qty += N(i.qty); r.cost += N(i.linetotal); r.grns.add(i.grn_id);
+    const g = grns.find(x => x.id === i.grn_id), s = (i.itemsupplier || '').trim() || (g && g.supplier);
+    if (s) r.sups.add(s);
+  });
+  let rows = Object.values(map); if (q) rows = rows.filter(r => r.name.toLowerCase().includes(q));
+  return { rows: rows.sort((a, b) => b.cost - a.cost), n: grns.length, m };
+}
+function monInner() {
+  const { rows, n } = monRows(), tot = rows.reduce((s, r) => s + r.cost, 0);
+  return `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">${stat('Items received', rows.length, '#8e44ad')}${stat('Deliveries', n, '#2980b9')}${stat('Total purchases', R(tot), '#c0392b')}${stat('Top item (spend)', rows[0] ? E(rows[0].name) : '—', '#d4af37')}</div>
+  <div style="${_stkCard}padding:0;overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><tr>${['Item', 'Qty received', 'Unit', 'Avg cost', 'Total cost', 'Deliveries', 'Suppliers'].map(x => `<th style="${_stkTh}">${x}</th>`).join('')}</tr>
+  ${rows.map(r => `<tr><td style="${_stkTd}font-weight:700;">${E(r.name)}</td><td style="${_stkTd}font-weight:800;">${F(r.qty, 3)}</td><td style="${_stkTd}color:#9aa0b0;">${E(r.unit)}</td><td style="${_stkTd}">${F(r.qty > 0 ? r.cost / r.qty : 0)}</td><td style="${_stkTd}font-weight:800;color:#c0392b;">${R(r.cost)}</td><td style="${_stkTd}">${r.grns.size}</td><td style="${_stkTd}font-size:12px;color:#9aa0b0;">${E([...r.sups].join(', '))}</td></tr>`).join('') || `<tr><td colspan="7" style="${_stkTd}text-align:center;color:#555d70;">No GRN this month.</td></tr>`}</table></div>`;
+}
+function monHTML() {
+  return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+    <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:1px;">📅 Monthly GRN Report</div>
+    <input type="month" value="${_stk.mon || todayKey().slice(0, 7)}" onchange="_stk.mon=this.value;stkMonRefresh()" style="${_stkInp}">
+    <input placeholder="Search item…" value="${E(_stk.monQ || '')}" oninput="_stk.monQ=this.value;stkMonRefresh()" style="${_stkInp}">
+    <button onclick="stkMonExport()" style="${_stkBtn('#242830', '#9aa0b0')}margin-left:auto;">📊 Export</button></div><div id="stk-mon-wrap">${monInner()}</div>`;
+}
+window.stkMonRefresh = function () { const el = document.getElementById('stk-mon-wrap'); if (el) el.innerHTML = monInner(); };
+window.stkMonExport = async function () {
+  if (needExcel()) return;
+  const { rows, m } = monRows(); if (!rows.length) { showToast('Nothing to export', 'error'); return; }
+  const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Monthly GRN');
+  ws.columns = ['Item', 'Qty received', 'Unit', 'Avg cost', 'Total cost', 'Deliveries', 'Suppliers'].map(h => ({ header: h, width: 18 }));
+  ws.getRow(1).font = { bold: true };
+  rows.forEach(r => ws.addRow([r.name, r.qty, r.unit, r.qty > 0 ? r.cost / r.qty : 0, r.cost, r.grns.size, [...r.sups].join(', ')]));
+  await dl(wb, 'ovenx_' + activeBranch + '_MonthlyGRN_' + m + '.xlsx');
+};
+
+/* ═════════════ 4) NIGHT COUNT: window + kitchen vs POS + stock after closing ═════════════ */
+function prevClosingDay(day) { const p = _stk.closing.filter(c => c.bizday < day).sort((a, b) => b.bizday.localeCompare(a.bizday))[0]; return p ? p.bizday : ''; }
+// all GRN since the previous closing — so skipped days are not lost
+function grnFor(id, day) { const pd = prevClosingDay(day); return _stk.grnItems.filter(i => String(i.ingredient_id) === String(id) && i.bizday > pd && i.bizday <= day).reduce((s, i) => s + N(i.qty), 0); }
+function winStart(day) { const p = _stk.closing.filter(c => c.bizday < day && c.cutoff_at).sort((a, b) => new Date(b.cutoff_at) - new Date(a.cutoff_at))[0]; return p ? PK(p.cutoff_at) : day + 'T10:00'; }
+
+function closeHTML() {
+  const day = _stk.day || todayKey(), ex = _stk.closing.find(c => c.bizday === day);
+  const ws = ex && ex.window_start_at ? PK(ex.window_start_at) : winStart(day);
+  const we = ex && ex.cutoff_at ? PK(ex.cutoff_at) : PK(new Date().toISOString());
+  let h = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+    <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:1px;">🌙 Night Count</div>
+    <input type="date" id="stk-c-day" value="${day}" onchange="_stk.day=this.value;stkRender()" style="${_stkInp}">
+    <label style="font-size:11px;color:#9aa0b0;">Shift start <input type="datetime-local" id="stk-c-ws" value="${ws}" onchange="stkCloseLoadPOS()" style="${_stkInp}"></label>
+    <label style="font-size:11px;color:#9aa0b0;">Shift end <input type="datetime-local" id="stk-c-we" value="${we}" onchange="stkCloseLoadPOS()" style="${_stkInp}"></label>
+    ${ex ? '<span style="color:#e67e22;font-size:12px;font-weight:700;">⚠ A count for this day exists — saving replaces it</span>' : ''}
+    <button onclick="stkCloseSave()" style="${_stkBtn('#27ae60')}margin-left:auto;">💾 Save Count</button></div>
+  <p style="color:#555d70;font-size:12px;margin:0 0 10px;">POS usage is matched by time between shift start and end (works past midnight and over skipped days). Kitchen used = Available − Physical. Difference = Kitchen used − POS used: <b style="color:#c0392b;">red +</b> = more left the shelf than was sold (waste/leak), <b style="color:#2980b9;">blue −</b> = sold more than stock moved. Leave Physical blank to skip an item. Saving sets live stock to your count minus anything sold since shift end.</p>`;
+  h += '<div style="' + _stkCard + 'padding:0;overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><tr>' +
+    ['Ingredient', 'Unit', 'Opening', 'GRN +', 'Available', 'POS used', 'Physical', 'Kitchen used', 'Difference', 'Diff cost'].map(x => `<th style="${_stkTh}">${x}</th>`).join('') + '</tr>';
+  _stk.ing.forEach(i => {
+    const op = _stkOpeningFor(i.id, day);
+    const saved = ex && _stk.closingItems.find(x => x.closing_id === ex.id && String(x.ingredient_id) === String(i.id));
+    const opening = saved ? N(saved.opening) : (op != null ? op : 0), g = saved ? N(saved.grntoday) : grnFor(i.id, day);
+    h += `<tr data-id="${E(i.id)}" data-cost="${N(i.costperunit)}" data-cur="${N(i.currentstock)}" ${(!saved && op == null) ? 'data-noprev="1"' : ''}>
+      <td style="${_stkTd}font-weight:700;">${E(i.name)}</td><td style="${_stkTd}color:#9aa0b0;">${E(i.unit)}</td>
+      <td style="${_stkTd}"><input class="stk-co" type="number" step="any" value="${opening}" oninput="stkCloseCalc(this)" style="${_stkInp}width:80px;padding:5px 7px;"></td>
+      <td class="stk-cg" data-v="${g}" style="${_stkTd}color:#27ae60;">+${F(g, 3)}</td>
+      <td class="stk-ca" style="${_stkTd}font-weight:700;">—</td>
+      <td class="stk-cp" style="${_stkTd}color:#5dade2;">…</td>
+      <td style="${_stkTd}"><input class="stk-cph" type="number" step="any" value="${saved && saved.counted ? saved.physical : ''}" oninput="stkCloseCalc(this)" style="${_stkInp}width:90px;padding:5px 7px;"></td>
+      <td class="stk-ck" style="${_stkTd}font-weight:700;">—</td><td class="stk-cv" style="${_stkTd}">—</td><td class="stk-cc" style="${_stkTd}">—</td></tr>`;
+  });
+  h += `<tr><td colspan="9" style="${_stkTd}text-align:right;font-weight:800;">Total difference cost</td><td style="${_stkTd}font-weight:800;" id="stk-c-total">—</td></tr>`;
+  return h + '</table></div>';
+}
+window._stkCloseHTML = closeHTML;
+
+window.stkCloseLoadPOS = async function () {
+  const ws = document.getElementById('stk-c-ws'), we = document.getElementById('stk-c-we');
+  if (!ws || !we || !ws.value || !we.value) return;
+  if (ws.value >= we.value) { showToast('Shift start must be before shift end', 'error'); return; }
+  const fromISO = _dtLocalToISO(ws.value), toISO = _dtLocalToISO(we.value);
+  const pos = {};
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from('pos_consumption').select('ingredient_id,qty')
+      .eq('branch', activeBranch).gte('created_at', fromISO).lt('created_at', toISO).order('id').range(from, from + 999);
+    if (error) { showToast('POS usage load failed: ' + error.message, 'error'); break; }
+    (data || []).forEach(r => { pos[r.ingredient_id] = (pos[r.ingredient_id] || 0) + N(r.qty); });
+    if (!data || data.length < 1000) break;
+  }
+  _stkPOS = pos;
+  document.querySelectorAll('#astock-body tr[data-id]').forEach(tr => {
+    const p = pos[tr.dataset.id] || 0;
+    tr.querySelector('.stk-cp').textContent = F(p, 3);
+    if (tr.dataset.noprev) tr.querySelector('.stk-co').value = Math.round((N(tr.dataset.cur) + p - N(tr.querySelector('.stk-cg').dataset.v)) * 1000) / 1000;
+    window.stkCloseCalc(tr.querySelector('.stk-co'));
+  });
+};
+window.stkCloseCalc = function (el) {
+  const tr = el.closest('tr'); if (!tr) return;
+  const op = N(tr.querySelector('.stk-co').value), g = N(tr.querySelector('.stk-cg').dataset.v), avail = op + g;
+  tr.querySelector('.stk-ca').textContent = F(avail, 3);
+  const ph = tr.querySelector('.stk-cph').value, kEl = tr.querySelector('.stk-ck'), vEl = tr.querySelector('.stk-cv'), cEl = tr.querySelector('.stk-cc');
+  if (ph === '') { kEl.textContent = vEl.innerHTML = cEl.textContent = '—'; }
+  else {
+    const k = avail - N(ph), d = k - (_stkPOS[tr.dataset.id] || 0);
+    kEl.textContent = F(k, 3); vEl.innerHTML = diffBadge(d);
+    cEl.textContent = R(d * N(tr.dataset.cost)); cEl.style.color = d > 0.0005 ? '#c0392b' : d < -0.0005 ? '#2980b9' : '#27ae60';
+  }
+  let tot = 0;
+  document.querySelectorAll('#astock-body tr[data-id]').forEach(r => {
+    const p = r.querySelector('.stk-cph').value; if (p === '') return;
+    tot += (N(r.querySelector('.stk-co').value) + N(r.querySelector('.stk-cg').dataset.v) - N(p) - (_stkPOS[r.dataset.id] || 0)) * N(r.dataset.cost);
+  });
+  const t = document.getElementById('stk-c-total'); if (t) { t.textContent = R(tot); t.style.color = tot > 0.5 ? '#c0392b' : '#27ae60'; }
+};
+
+// What changed AFTER the cutoff: POS sales since then, and GRNs dated after the closing day.
+async function lateAdj(cutISO, day) {
+  const cons = {}, grn = {};
+  if (!cutISO) return { cons, grn };
+  for (let from = 0; ; from += 1000) {
+    const { data } = await sb.from('pos_consumption').select('ingredient_id,qty').eq('branch', activeBranch).gte('created_at', cutISO).order('id').range(from, from + 999);
+    (data || []).forEach(r => { cons[r.ingredient_id] = (cons[r.ingredient_id] || 0) + N(r.qty); });
+    if (!data || data.length < 1000) break;
+  }
+  _stk.grnItems.filter(i => i.bizday > day).forEach(i => { grn[i.ingredient_id] = (grn[i.ingredient_id] || 0) + N(i.qty); });
+  return { cons, grn };
+}
+const isLatest = (bizday, cid) => !_stk.closing.some(c => c.id !== cid && c.bizday > bizday);
+async function syncStock(rows, cutISO, day) {
+  const L = await lateAdj(cutISO, day);
+  for (const i of rows) {
+    await sbWrite('pos_ingredients', 'update',
+      { currentstock: N(i.physical) - (L.cons[i.ingredient_id] || 0) + (L.grn[i.ingredient_id] || 0), updatedat: new Date().toISOString() },
+      { eq: [['id', i.ingredient_id]] });
+  }
+}
+
+window.stkCloseSave = async function () {
+  const day = document.getElementById('stk-c-day').value, by = (typeof currentStaff !== 'undefined' && currentStaff) || '';
+  const wsISO = _dtLocalToISO(document.getElementById('stk-c-ws').value), weISO = _dtLocalToISO(document.getElementById('stk-c-we').value);
+  if (!wsISO || !weISO || wsISO >= weISO) { showToast('Set a valid shift start and end', 'error'); return; }
+  const items = [];
+  document.querySelectorAll('#astock-body tr[data-id]').forEach(tr => {
+    const ing = _stk.ing.find(x => String(x.id) === tr.dataset.id); if (!ing) return;
+    const opening = N(tr.querySelector('.stk-co').value), grn = N(tr.querySelector('.stk-cg').dataset.v), pos = _stkPOS[tr.dataset.id] || 0;
+    const avail = opening + grn, phRaw = tr.querySelector('.stk-cph').value, counted = phRaw !== '';
+    const expected = avail - pos, physical = counted ? N(phRaw) : expected;
+    items.push({ ing, opening, grn, pos, expected, physical, counted, variance: counted ? physical - expected : 0 });
+  });
+  if (!items.some(i => i.counted)) { showToast('Enter at least one physical count', 'error'); return; }
+  const old = _stk.closing.find(c => c.bizday === day);
+  if (old && !confirm('A count for ' + day + ' already exists. Replace it?')) return;
+  const cid = genId(), br = activeBranch, varCost = items.reduce((s, i) => s + i.variance * N(i.ing.costperunit), 0);
+  if (old) {
+    await sbWrite('pos_closing_items', 'delete', null, { eq: [['closing_id', old.id]] });
+    await sbWrite('pos_closing', 'delete', null, { eq: [['id', old.id]] });
+  }
+  const h = await sbWrite('pos_closing', 'insert', [{ id: cid, branch: br, bizday: day, closedby: by, variancecost: varCost, cutoff_at: weISO, window_start_at: wsISO, created_at: new Date().toISOString() }]);
+  if (h.error) { showToast('Save failed: ' + h.error + ' (run the SQL first)', 'error'); return; }
+  const rows = items.map(i => ({ id: genId(), closing_id: cid, branch: br, bizday: day, ingredient_id: i.ing.id, itemname: i.ing.name, unit: i.ing.unit, opening: i.opening, grntoday: i.grn, posconsumed: i.pos, expected: i.expected, physical: i.physical, counted: i.counted, variance: i.variance, costperunit: N(i.ing.costperunit), variancecost: i.variance * N(i.ing.costperunit), created_at: new Date().toISOString() }));
+  for (let k = 0; k < rows.length; k += 100) {
+    const r = await sbWrite('pos_closing_items', 'insert', rows.slice(k, k + 100));
+    if (r.error) { showToast('Items failed: ' + r.error, 'error'); return; }
+  }
+  if (isLatest(day, cid)) await syncStock(rows.filter(r => r.counted), weISO, day);
+  else showToast('Older day saved to history only — live stock not changed', 'success');
+  showToast('Count saved · kitchen-vs-POS cost ' + R(-varCost));
+  _stk.view = 'hist'; _stk.repId = cid; _stk.repEdit = false; stkOpen();
+};
+
+/* ═════════════ 5) CLOSING REPORT (view, edit, forward recalc) ═════════════ */
+const calcRow = i => { const av = N(i.opening) + N(i.grntoday), k = av - N(i.physical), d = k - N(i.posconsumed); return { av, k, d, x: d * N(i.costperunit) }; };
+
+function histHTML() {
+  const list = [..._stk.closing].sort((a, b) => b.bizday.localeCompare(a.bizday));
+  let h = '<div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">📋 Closing Report</div>';
+  if (!list.length) return h + '<div style="color:#555d70;font-size:13px;">No counts saved yet.</div>';
+  h += `<div style="${_stkCard}padding:0;overflow-x:auto;margin-bottom:14px;"><table style="width:100%;border-collapse:collapse;"><tr>${['Business day', 'Closed by', 'Shift window', 'Counted', 'Kitchen vs POS cost', ''].map(x => `<th style="${_stkTh}">${x}</th>`).join('')}</tr>` +
+    list.map(c => {
+      const its = _stk.closingItems.filter(i => i.closing_id === c.id && i.counted), dc = its.reduce((s, i) => s + calcRow(i).x, 0);
+      return `<tr style="${_stk.repId === c.id ? 'background:#242830;' : ''}"><td style="${_stkTd}font-weight:700;">${E(c.bizday)}</td><td style="${_stkTd}color:#9aa0b0;">${E(c.closedby || '—')}</td>
+        <td style="${_stkTd}font-size:11px;color:#9aa0b0;">${c.window_start_at && c.cutoff_at ? PK(c.window_start_at).replace('T', ' ') + ' → ' + PK(c.cutoff_at).replace('T', ' ') : '—'}</td>
+        <td style="${_stkTd}">${its.length}</td><td style="${_stkTd}font-weight:800;color:${dc > 0.5 ? '#c0392b' : dc < -0.5 ? '#2980b9' : '#27ae60'};">${R(dc)}</td>
+        <td style="${_stkTd}text-align:right;white-space:nowrap;"><button onclick="_stk.repId='${E(c.id)}';_stk.repEdit=false;stkRender()" style="${_stkBtn('#242830', '#5dade2')}padding:4px 10px;">View</button>
+        <button onclick="stkCloseDelete('${E(c.id)}')" style="${_stkBtn('rgba(192,57,43,0.15)', '#c0392b')}padding:4px 10px;">Delete</button></td></tr>`;
+    }).join('') + '</table></div>';
+  const c = _stk.closing.find(x => x.id === _stk.repId);
+  return h + (c ? repHTML(c) : '<div style="color:#555d70;font-size:13px;">Click View on a day to see the full report.</div>');
+}
+window._stkHistHTML = histHTML;
+
+function repRow(i, edit) {
+  const k = calcRow(i), s = `${_stkInp}width:80px;padding:5px 7px;`;
+  const inp = (cls, v) => `<td style="${_stkTd}"><input class="${cls}" type="number" step="any" value="${v}" oninput="stkRepCalc(this)" style="${s}"></td>`;
+  return `<tr data-iid="${E(i.id)}" data-x="${k.x}"><td style="${_stkTd}font-weight:700;">${E(i.itemname)} <span style="color:#555d70;">${E(i.unit)}</span></td>
+    ${edit ? inp('rp-o', N(i.opening)) + inp('rp-g', N(i.grntoday)) : `<td style="${_stkTd}">${F(i.opening, 3)}</td><td style="${_stkTd}color:#27ae60;">+${F(i.grntoday, 3)}</td>`}
+    <td class="rp-a" style="${_stkTd}font-weight:700;">${F(k.av, 3)}</td>
+    ${edit ? inp('rp-p', N(i.physical)) : `<td style="${_stkTd}font-weight:700;">${F(i.physical, 3)}</td>`}
+    <td class="rp-k" style="${_stkTd}">${F(k.k, 3)}</td>
+    ${edit ? inp('rp-s', N(i.posconsumed)) : `<td style="${_stkTd}color:#5dade2;">${F(i.posconsumed, 3)}</td>`}
+    <td class="rp-d" style="${_stkTd}">${diffBadge(k.d)}</td>
+    ${edit ? inp('rp-c', N(i.costperunit)) : `<td style="${_stkTd}color:#9aa0b0;">${F(i.costperunit)}</td>`}
+    <td class="rp-x" style="${_stkTd}text-align:right;font-weight:700;">${R(k.x)}</td></tr>`;
+}
+function repHTML(c) {
+  const its = _stk.closingItems.filter(i => i.closing_id === c.id && i.counted), edit = !!_stk.repEdit;
+  const tot = its.reduce((s, i) => s + calcRow(i).x, 0), posCost = its.reduce((s, i) => s + N(i.posconsumed) * N(i.costperunit), 0);
+  return `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+      ${stat('Business day', E(c.bizday), '#8e44ad')}${stat('Items counted', its.length, '#2980b9')}${stat('POS consumption cost', R(posCost), '#5dade2')}
+      ${stat('Kitchen vs POS cost', `<span id="rp-total" style="color:${tot > 0.5 ? '#c0392b' : tot < -0.5 ? '#2980b9' : '#27ae60'}">${R(tot)}</span>`, '#c0392b')}</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:8px;">
+      ${edit ? `<div style="margin-right:auto;font-size:12px;color:#bb77ff;font-weight:700;align-self:center;">Edit mode — Available, Kitchen used, Difference and cost recalc live. Saving updates later closings and live stock.</div>
+        <button onclick="_stk.repEdit=false;stkRender()" style="${_stkBtn('#242830', '#9aa0b0')}">Cancel</button>
+        <button onclick="stkRepSave('${E(c.id)}')" style="${_stkBtn('#8e44ad')}">💾 Save changes</button>`
+      : `<button onclick="stkRepExport('${E(c.id)}')" style="${_stkBtn('#242830', '#9aa0b0')}">📊 Export</button><button onclick="_stk.repEdit=true;stkRender()" style="${_stkBtn('#8e44ad')}">✏️ Edit report</button>`}</div>
+    <div style="${_stkCard}padding:0;overflow-x:auto;"><table id="rp-table" style="width:100%;border-collapse:collapse;"><tr>${['Ingredient', 'Opening', 'GRN +', 'Available', 'Physical', 'Kitchen used', 'POS used', 'Difference', 'Cost/unit', 'Diff cost'].map(x => `<th style="${_stkTh}">${x}</th>`).join('')}</tr>
+    ${its.map(i => repRow(i, edit)).join('')}</table></div>`;
+}
+window.stkRepCalc = function (el) {
+  const tr = el.closest('tr'), v = c => N(tr.querySelector('.' + c).value);
+  const av = v('rp-o') + v('rp-g'), k = av - v('rp-p'), d = k - v('rp-s'), x = d * v('rp-c');
+  tr.querySelector('.rp-a').textContent = F(av, 3); tr.querySelector('.rp-k').textContent = F(k, 3);
+  tr.querySelector('.rp-d').innerHTML = diffBadge(d); tr.querySelector('.rp-x').textContent = R(x); tr.dataset.x = x;
+  let t = 0; document.querySelectorAll('#rp-table tr[data-iid]').forEach(r => t += N(r.dataset.x));
+  const totEl = document.getElementById('rp-total'); if (totEl) { totEl.textContent = R(t); totEl.style.color = t > 0.5 ? '#c0392b' : t < -0.5 ? '#2980b9' : '#27ae60'; }
+};
+
+async function fwdRecalc(day) {
+  const later = _stk.closing.filter(c => c.bizday > day).sort((a, b) => a.bizday.localeCompare(b.bizday));
+  if (!later.length) return;
+  if (!confirm(later.length + ' later closing(s) used the old numbers as their opening stock. Recalculate them now?')) return;
+  showToast('Recalculating ' + later.length + ' later closing(s)…', 'success');
+  for (const c of later) {
+    const its = _stk.closingItems.filter(i => i.closing_id === c.id);
+    await Promise.all(its.map(async it => {
+      const po = _stkOpeningFor(it.ingredient_id, c.bizday);
+      const opening = po != null ? po : N(it.opening);
+      const expected = opening + N(it.grntoday) - N(it.posconsumed);
+      const physical = it.counted ? N(it.physical) : expected;
+      const variance = it.counted ? physical - expected : 0;
+      const patch = { opening, expected, physical, variance, variancecost: variance * N(it.costperunit) };
+      await sbWrite('pos_closing_items', 'update', patch, { eq: [['id', it.id]] });
+      Object.assign(it, patch);
+    }));
+    const tot = its.reduce((s, i) => s + N(i.variancecost), 0);
+    await sbWrite('pos_closing', 'update', { variancecost: tot }, { eq: [['id', c.id]] });
+    c.variancecost = tot;
+  }
+}
+window.stkRepSave = async function (cid) {
+  const c = _stk.closing.find(x => x.id === cid); if (!c) return;
+  if (!confirm('Save these changes? Later closings will be recalculated and live stock updated.')) return;
+  const its = _stk.closingItems.filter(i => i.closing_id === cid && i.counted);
+  let tot = 0;
+  for (const i of its) {
+    const tr = document.querySelector(`#rp-table tr[data-iid="${i.id}"]`); if (!tr) continue;
+    const v = cl => N(tr.querySelector('.' + cl).value);
+    const opening = v('rp-o'), grntoday = v('rp-g'), physical = v('rp-p'), posconsumed = v('rp-s'), costperunit = v('rp-c');
+    const expected = opening + grntoday - posconsumed, variance = physical - expected;
+    const patch = { opening, grntoday, physical, posconsumed, costperunit, expected, variance, variancecost: variance * costperunit };
+    const r = await sbWrite('pos_closing_items', 'update', patch, { eq: [['id', i.id]] });
+    if (r.error) { showToast('Save failed: ' + r.error, 'error'); return; }
+    Object.assign(i, patch); tot += patch.variancecost;
+  }
+  await sbWrite('pos_closing', 'update', { variancecost: tot }, { eq: [['id', cid]] });
+  c.variancecost = tot;
+  if (isLatest(c.bizday, cid)) {
+    if (c.cutoff_at) await syncStock(its, c.cutoff_at, c.bizday); else showToast('Old closing has no cutoff time — live stock not changed', 'error');
+  }
+  await fwdRecalc(c.bizday);
+  _stk.repEdit = false; showToast('Closing corrected ✅'); stkOpen();
+};
+window.stkCloseDelete = async function (id) {
+  if (!confirm('Delete this closing report? (Live stock is NOT changed.)')) return;
+  await sbWrite('pos_closing_items', 'delete', null, { eq: [['closing_id', id]] });
+  await sbWrite('pos_closing', 'delete', null, { eq: [['id', id]] });
+  if (_stk.repId === id) _stk.repId = null; showToast('Closing deleted'); stkOpen();
+};
+window.stkRepExport = async function (cid) {
+  if (needExcel()) return;
+  const c = _stk.closing.find(x => x.id === cid); if (!c) return;
+  const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Closing ' + c.bizday);
+  ws.columns = ['Ingredient', 'Unit', 'Opening', 'GRN+', 'Available', 'Physical', 'Kitchen used', 'POS used', 'Difference', 'Cost/unit', 'Diff cost'].map(h => ({ header: h, width: 15 }));
+  ws.getRow(1).font = { bold: true };
+  _stk.closingItems.filter(i => i.closing_id === cid && i.counted).forEach(i => { const k = calcRow(i); ws.addRow([i.itemname, i.unit, N(i.opening), N(i.grntoday), k.av, N(i.physical), k.k, N(i.posconsumed), k.d, N(i.costperunit), k.x]); });
+  await dl(wb, 'ovenx_' + activeBranch + '_Closing_' + c.bizday + '.xlsx');
+};
+
+console.log('OvenX inventory upgrade loaded');
+})();
+</script>
 </body>
 </html>
+<script>
+/* OvenX: keep only the Excel items active, and repoint recipes to them */
+(function () {
+  // Physical count from sheet "nov 29" (Seekh Kabab left out: sheet is in grams, system in pcs)
+  const COUNT = {"Pickle":450,"Oil Simple":2700,"Olpers Milk":2220,"Olives":2200,"Sausage":320,"Dough":0,"Chippotle Sauce":780,"BBQ Sauce":1000,"Special Sauce":1210,"Chilli Mayo Sauce":2600,"Mexican Burger Sauce":280,"Steak Merrination":110,"Blend":2320,"Peri Peri Sauce":14490,"Creamy Sauce":4520,"Bonfire Sauce":6860,"Red Mild":350,"Red Marrination":150,"Boneless Thigh Fillet":54,"Wings":177,"Chicken Patty":14,"Nuggets":62,"Hot Shots":1150,"Steak Fillet":9,"Burger Fillet":2470,"Tikka Topping":4770,"Chicken Fajita":6150,"Mughlai Topping":3440,"Chicken Malai":181,"Chapli Patty":14,"Pop Shots":4630,"Cheese Set":27290,"Cheese Slice":37,"Potato Bun":27,"Black Seed Bun":14,"Tortila Bread":17,"Sandwitch Bread":34,"Dawn Paratha":19,"Lui Paste":1600,"Mayonese":1640,"Deep Frying Oil":16000,"Cream Milk Pack":440,"Butter":300,"Eggs":18,"Fries":5250,"Jalapeno":1620,"Mushrooms":1200,"Fetusine Alfredo":1900,"Elbow Macrroni":3540,"Salt":800,"Red Chilli Powder":160,"White Pepper":100,"Crushed Red Chilli":220,"Black Pepper":250,"Chicken Powder":200,"Oregano":310,"Tea For Staff":0,"Sugar":0,"Bread Crums":1000,"Tobasco":45,"Flour Maida":24360,"Subi Jali":4,"Sponge (Scotch Bright)":5,"Vim Liquid":1,"Soap (Lemon Max Bar)":1,"Bin Liner Front":700,"Bin Liner Kitchen":1800,"Wipe Towel":1,"Duster":0,"Cling Fling":2,"Taar Brush":0,"Handwash":9500,"Mask":1,"Bamboo Stick":3,"Head Wiper":3,"Phenyl":0,"Glint":0,"Glass Cleaner":0,"Harpic":0,"Surf":4,"Coke 1 Liter":161,"Sprite 1 Liter":18,"Coke Buddy":179,"Sprite Buddy":27,"Water Large":14,"Water Small":16,"Coke 1.5L":32,"Pizza Box Small":127,"Pizza Box Regular":112,"Pizza Box Large":135,"Food Bags Small":74,"Food Bags Large":116,"Burger Box":0,"Burger Bucket":0,"Ketchup Sachet":358,"Chili Garlic Sachet":338,"Chili Garlic 4L":3000,"Ketchup 4L":3000,"Ketchup Shesha Bottle":22,"Plates":71,"F1":53,"F2":57,"F1 Led":203,"F2 Led":114,"Dip Sauce":146,"Butter Paper Local":480,"Butter Paper S":0,"Butter Paper L":0,"Fork":220,"Spoon":0,"Pizza Table":260,"Napkin Tissue":1000,"Chef Tissue Roll":0,"Hygiene Tissue":3,"Toilet Tissue":2,"M.R.D Tag":0,"Gloves Disposable":0,"Ball Pen":0,"Stapler Pin":4,"Solution Tape":6,"Printer Roll KOT":13,"Printer Roll Mini":16,"Ziper Bag":420,"Plastic bag":1200,"Glass Disposable":510,"AIR FRESHNER":1,"Iceberg":4590,"Cucumber":0,"Onion":2030,"Tomato":2250,"Capsicum":1820,"Garlic Cloves":140,"Lemon":0,"Carrot":0,"Honey":30,"Match Box":0,"Peri Peri Burger Sauce":440};
+  const fam = u => _unitFamily(u);
+  const factor = (from, to) => {           // quantity multiplier between units of one family
+    const f = String(from || '').toLowerCase(), t = String(to || '').toLowerCase();
+    if ((f === 'kg' && t === 'g') || (f === 'l' && t === 'ml')) return 1000;
+    if ((f === 'g' && t === 'kg') || (f === 'ml' && t === 'l')) return 0.001;
+    return 1;
+  };
+  function download(name, text) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  }
+  const must = async p => { const r = await p; if (r && (r.error || r.queued)) throw new Error(r.error || 'went offline'); };
+
+  // old duplicate rows get "[old …]" added to their name; ignore it when matching
+  const canon = n => ingCanon(String(n).replace(/(\s*\[old [^\]]*\])+$/, ''));
+
+  window.stkKeepExcel = async function () {
+    if (!sb || !isOnline) { showToast('No internet connection', 'error'); return; }
+    const [a, b] = await Promise.all([sb.from('pos_ingredients').select('*'), sb.from('item_recipes').select('*')]);
+    if (a.error || b.error) { showToast('Could not read data: ' + (a.error || b.error).message, 'error'); return; }
+    const rows = a.data || [], recipes = b.data || [];
+    const byId = new Map(rows.map(r => [String(r.id), r]));
+    const refs = {};
+    recipes.forEach(r => (r.ingredients || []).forEach(i => { if (i && i.ingredient_id) refs[i.ingredient_id] = (refs[i.ingredient_id] || 0) + 1; }));
+    const score = r => (refs[r.id] || 0) * 10 + (r.is_active !== false ? 1 : 0);
+    const best = new Map();                // canonical name -> row to keep
+    rows.forEach(r => { const k = canon(r.name), c = best.get(k); if (!c || score(r) > score(c)) best.set(k, r); });
+
+    const wanted = new Map(STK_SEED.map(s => [ingCanon(s[0]), { name: s[0], unit: s[1], cost: s[2] }]));
+    const keep = new Map(), add = [], recount = [];
+    wanted.forEach((w, k) => {
+      const row = best.get(k);
+      if (row) keep.set(k, row); else add.push(w);
+      if (row && fam(row.unit) !== fam(w.unit)) recount.push(w.name + ' (was ' + row.unit + ', now ' + w.unit + ')');
+    });
+
+    const extra = new Set(), clashes = new Set(), changed = [];
+    recipes.forEach(r => {
+      let dirty = false;
+      const ings = (r.ingredients || []).map(i => {
+        if (!i || !i.name) return i;
+        const old = byId.get(String(i.ingredient_id));
+        const k = canon(old ? old.name : i.name);
+        const w = wanted.get(k);
+        if (!w) {                          // used by a recipe but not in the Excel: keep it working
+          const row = old || best.get(k);
+          if (row) { keep.set(k, row); extra.add(row.name); } else extra.add(i.name + ' (no stock item at all)');
+          return i;
+        }
+        const out = Object.assign({}, i, { name: w.name });
+        if (keep.has(k)) out.ingredient_id = keep.get(k).id; else out.newKey = k;
+        if (fam(i.unit) === fam(w.unit)) { const f = factor(i.unit, w.unit); if (f !== 1) { out.qty = Number(i.qty) * f; out.unit = w.unit; } }
+        else if (Number(i.qty)) clashes.add(r.item_name + ': ' + w.name + ' is ' + i.unit + ' in recipe, ' + w.unit + ' in stock');
+        if (out.ingredient_id !== i.ingredient_id || out.name !== i.name || out.unit !== i.unit || out.newKey) dirty = true;
+        return out;
+      });
+      if (dirty) changed.push({ r, ings });
+    });
+
+    const keepIds = new Set([...keep.values()].map(r => String(r.id)));
+    const off = rows.filter(r => r.is_active !== false && !keepIds.has(String(r.id)));
+    const report = 'Excel items found: ' + (wanted.size - add.length) + ', to create: ' + add.length +
+      '\nRows to deactivate (not deleted): ' + off.length +
+      '\nRecipes to relink: ' + changed.length +
+      '\n\nUsed by recipes but NOT in Excel, kept active (' + extra.size + '):\n' + ([...extra].join(', ') || 'none') +
+      '\n\nUnit problems to fix in Recipes (' + clashes.size + '):\n' + ([...clashes].join('\n') || 'none') +
+      '\n\nRecount these, unit changed:\n' + (recount.join(', ') || 'none');
+    console.log(report);
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    download('ovenx-backup-' + stamp + '.json', JSON.stringify({ pos_ingredients: rows, item_recipes: recipes }));
+    download('ovenx-report-' + stamp + '.txt', report);
+    if (!confirm('A backup and a full report were downloaded.\n\n' + report.slice(0, 900) + '\n\nApply these changes?')) return;
+    const useCount = confirm('Also set stock to the 29 Nov physical count from your Excel?\n\nOK = overwrite current stock\nCancel = keep current stock');
+
+    try {
+      const now = new Date().toISOString();
+      // names are unique in the database, so free the ones we need first
+      const need = new Set([...wanted.values()].map(w => w.name.trim().toLowerCase()));
+      const keeping = new Map([...keep].map(([k, r]) => [String(r.id), k]));
+      for (const r of rows) {
+        const nm = String(r.name).trim().toLowerCase(), k = keeping.get(String(r.id));
+        const mine = k && wanted.get(k) && wanted.get(k).name.trim().toLowerCase() === nm;
+        if (need.has(nm) && !mine) await must(sbWrite('pos_ingredients', 'update',
+          { name: r.name + ' [old ' + String(r.id).slice(-8) + ']', updatedat: now }, { eq: [['id', r.id]] }));
+      }
+      for (const w of add) {
+        const k = ingCanon(w.name), id = genId();
+        await must(sbWrite('pos_ingredients', 'insert', [{ id, name: w.name, unit: w.unit, costperunit: w.cost,
+          currentstock: (useCount && COUNT[w.name]) || 0, minlevel: 0, is_active: true, updatedat: now }]));
+        keep.set(k, { id, isNew: true });
+      }
+      for (const [k, row] of keep) {
+        if (row.isNew) continue;
+        const w = wanted.get(k);
+        const patch = { is_active: true, updatedat: now };
+        if (w) {
+          patch.name = w.name; patch.unit = w.unit;
+          const f = fam(row.unit) === fam(w.unit) ? factor(row.unit, w.unit) : null;
+          if (f === null) patch.costperunit = w.cost;
+          else {
+            if (f !== 1) { patch.currentstock = Number(row.currentstock || 0) * f; patch.minlevel = Number(row.minlevel || 0) * f; patch.costperunit = Number(row.costperunit || 0) / f; }
+            if (!Number(row.costperunit)) patch.costperunit = w.cost;
+          }
+          if (useCount && COUNT[w.name] != null) patch.currentstock = COUNT[w.name];
+        }
+        await must(sbWrite('pos_ingredients', 'update', patch, { eq: [['id', row.id]] }));
+      }
+      for (const { r, ings } of changed) {
+        ings.forEach(i => { if (i && i.newKey) { i.ingredient_id = keep.get(i.newKey).id; delete i.newKey; } });
+        await must(sbWrite('item_recipes', 'upsert', [{ branch: r.branch, item_name: r.item_name, ingredients: ings, updated_at: now }], { onConflict: 'branch,item_name' }));
+      }
+      for (const r of off) await must(sbWrite('pos_ingredients', 'update', { is_active: false, updatedat: now }, { eq: [['id', r.id]] }));
+    } catch (e) { showToast('Stopped: ' + e.message + ' (safe to run again)', 'error'); return; }
+
+    _ingIndex.loadedAt = 0;
+    await loadRecipeCache();
+    if (typeof loadInvIngredients === 'function') loadInvIngredients();
+    showToast('Done ✅', 'success');
+    await stkOpen();
+    stkLinkCheck();
+  };
+
+  const render = window.stkRender;
+  window.stkRender = function () {
+    render.apply(this, arguments);
+    const body = document.getElementById('astock-body');
+    if (body && _stk.view === 'ing' && !_stk.err) body.insertAdjacentHTML('afterbegin',
+      '<button onclick="stkKeepExcel()" style="' + _stkBtn('#8e44ad') + 'margin-bottom:10px;">🧹 Keep only my Excel items</button>');
+  };
+})();
+</script>
