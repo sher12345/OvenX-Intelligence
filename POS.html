@@ -13592,7 +13592,7 @@ console.log('OvenX inventory upgrade loaded');
     bar.addEventListener('input', function () {
       const q = norm(bar.value);
       table.querySelectorAll('tbody tr').forEach(tr => {
-        tr.style.display = !q || norm(tr.innerText).includes(q) ? '' : 'none';
+        tr.style.display = !q || tr.querySelector('th') || norm(tr.innerText).includes(q) ? '' : 'none';
       });
     });
   }
@@ -14101,7 +14101,7 @@ function enterInventoryOnlyMode(){
       if (_stk.buyCat && cat !== _stk.buyCat) return;
       const sup = (i.supplier || '').trim() || lastSupplier(i.id) || 'No supplier';
       if (_stk.buySup && sup.toLowerCase() !== _stk.buySup.toLowerCase()) return;
-      const def = min > 0 ? roundUp(min * N(_stk.buyFactor) - cur, i.unit) : 0;
+      const def = (min > 0 && N(_stk.buyFactor) > 0) ? roundUp(min * N(_stk.buyFactor) - cur, i.unit) : 0;
       const qty = _stk.buyQty[i.id] != null ? N(_stk.buyQty[i.id]) : def;
       out.push({ i, st: st === 'OK' ? 'Near' : st, min, cur, cat, sup, qty, on: !_stk.buyOff[i.id] });
     });
@@ -14124,7 +14124,7 @@ function enterInventoryOnlyMode(){
       <td>${r.min > 0
         ? `<div class="bl-prog"><i style="width:${pct}%;background:${s[2]}"></i></div><div class="bl-lvl"><b>${F(r.cur, 2)}</b> of ${F(r.min, 2)} ${E(r.i.unit)} minimum</div>`
         : `<div class="bl-lvl"><b>${F(r.cur, 2)}</b> ${E(r.i.unit)}</div><div class="bl-hint">⚠ No minimum level set</div>`}</td>
-      <td><input class="buy-qty" type="number" step="any" min="0" value="${r.qty}" oninput="stkBuyQty('${E(r.i.id)}',this.value)" style="${_stkInp}width:90px;padding:6px 8px;font-weight:700;"></td>
+      <td><input class="buy-qty" type="number" step="any" min="0" value="${N(_stk.buyFactor) === 0 && _stk.buyQty[r.i.id] == null ? '' : r.qty}" oninput="stkBuyQty('${E(r.i.id)}',this.value)" style="${_stkInp}width:90px;padding:6px 8px;font-weight:700;"></td>
       <td style="color:#9aa0b0;">${E(r.i.unit)}</td>
       <td class="bl-rate">Rs ${F(r.i.costperunit)}</td>
       <td class="buy-cost">${R(r.qty * N(r.i.costperunit))}</td></tr>`;
@@ -14244,39 +14244,116 @@ function enterInventoryOnlyMode(){
   };
 
   window.stkBuyPrint = function () {
-    const rows = buyRows().filter(r => r.on && r.qty > 0);
+    const blank = N(_stk.buyFactor) === 0;
+    const rows = buyRows().filter(r => r.on && (blank || r.qty > 0));
     if (!rows.length) { showToast('Nothing ticked to print', 'error'); return; }
+
     const groups = {};
     rows.forEach(r => (groups[r.sup] = groups[r.sup] || []).push(r));
-    let n = 0, grand = 0;
-    const sec = Object.keys(groups).sort().map(s => {
-      const a = groups[s], sub = a.reduce((x, r) => x + r.qty * N(r.i.costperunit), 0); grand += sub;
-      return `<h3><span>${E(s)}</span><span>${a.length} items · Rs ${F(sub, 0)}</span></h3>
-      <table><tr><th style="width:26px">#</th><th>Item</th><th>Status</th><th>In stock</th><th>Min</th><th>Order qty</th><th>Est. cost</th><th style="width:48px">Bought</th></tr>
-      ${a.map(r => `<tr><td>${++n}</td><td>${E(r.i.name)}</td><td>${r.st === 'Out' ? '<b>OUT</b>' : r.st === 'Low' ? 'Low' : 'Almost'}</td><td>${F(r.cur, 2)} ${E(r.i.unit)}</td><td>${F(r.min, 2)}</td><td><b>${F(r.qty, 2)} ${E(r.i.unit)}</b></td><td align="right">${F(r.qty * N(r.i.costperunit), 0)}</td><td align="center">☐</td></tr>`).join('')}</table>`;
+    const names = Object.keys(groups).sort();
+    const cost = r => r.qty * N(r.i.costperunit);
+    const grand = rows.reduce((s, r) => s + cost(r), 0);
+    const nOut = rows.filter(r => r.st === 'Out').length;
+    const nSup = names.filter(s => s !== 'No supplier').length;
+    const lc = _stk.closing[0];
+    let n = 0;
+
+    const sections = names.map(s => {
+      const a = groups[s], sub = a.reduce((x, r) => x + cost(r), 0);
+      const body = a.map(r => `<tr>
+        <td class="c mute">${++n}</td>
+        <td class="item">${E(r.i.name)}</td>
+        <td class="c"><span class="tag ${r.st}">${r.st === 'Out' ? 'OUT' : r.st === 'Low' ? 'LOW' : 'NEAR'}</span></td>
+        <td class="r">${F(r.cur, 2)} <small>${E(r.i.unit)}</small></td>
+        <td class="r mute">${F(r.min, 2)}</td>
+        <td class="r qty">${r.qty > 0 ? F(r.qty, 2) + ' <small>' + E(r.i.unit) + '</small>' : '<small>' + E(r.i.unit) + '</small>'}</td>
+        <td class="r">${r.qty > 0 ? F(cost(r), 0) : ''}</td>
+        <td class="note"></td>
+        <td class="c"><span class="box"></span></td>
+      </tr>`).join('');
+
+      return `<table>
+        <colgroup>
+          <col style="width:5%"><col style="width:22%"><col style="width:7%">
+          <col style="width:10%"><col style="width:7%"><col style="width:12%">
+          <col style="width:8%"><col style="width:24%"><col style="width:5%">
+        </colgroup>
+        <thead>
+          <tr class="sup"><th colspan="9"><div>
+            <span>${E(s)}</span>
+            <span>${a.length} items${sub > 0 ? ' &nbsp;|&nbsp; Rs ' + F(sub, 0) : ''}</span>
+          </div></th></tr>
+          <tr class="cols">
+            <th class="c">#</th><th>Item</th><th class="c">Status</th><th class="r">In stock</th>
+            <th class="r">Min</th><th class="r">Order qty</th><th class="r">Cost</th><th>Note</th><th class="c">✓</th>
+          </tr>
+        </thead>
+        <tbody>${body}</tbody>
+      </table>`;
     }).join('');
-    const lc = _stk.closing[0], nOut = rows.filter(r => r.st === 'Out').length;
-    const w = window.open('', '_blank');
-    if (!w) { showToast('Popup blocked — allow popups and try again', 'error'); return; }
-    w.document.write(`<html><head><title>Shopping List</title><style>
-      @page{size:A4 portrait;margin:12mm}
-      body{font-family:Arial,sans-serif;font-size:12px;color:#000}
-      .hd{display:flex;justify-content:space-between;border-bottom:3px solid #000;padding-bottom:6px;margin-bottom:8px}
-      h2{margin:0;font-size:20px}.meta{color:#444;font-size:11px;text-align:right}
-      .sum{display:flex;gap:10px;margin:8px 0 4px}.sum div{flex:1;border:1px solid #999;padding:6px 8px}.sum b{display:block;font-size:16px}
-      h3{display:flex;justify-content:space-between;background:#e8e8e8;padding:6px 8px;margin:14px 0 0;page-break-after:avoid;font-size:13px}
-      table{width:100%;border-collapse:collapse}tr{page-break-inside:avoid}
-      th,td{border:1px solid #999;padding:5px 6px;text-align:left}th{background:#f3f3f3;font-size:11px}
-      .gt{background:#d0d0d0;padding:8px;margin-top:14px;font-size:14px;font-weight:bold;display:flex;justify-content:space-between}
-      .sig{display:flex;gap:40px;margin-top:44px}.sig div{flex:1;border-top:1px solid #000;text-align:center;padding-top:4px;font-size:11px}
+
+    const card = (value, label) => `<div class="card"><b>${value}</b><span>${label}</span></div>`;
+
+    const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Shopping List</title><style>
+      @page{size:A4 portrait;margin:10mm}
+      *{box-sizing:border-box;margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      body{font-family:'Segoe UI',Arial,sans-serif;font-size:11px;color:#111;padding:0 1px}
+      .hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #111;padding-bottom:8px}
+      .brand{font-size:24px;font-weight:900;letter-spacing:.5px;line-height:1.1}
+      .title{font-size:11px;font-weight:700;letter-spacing:4px;text-transform:uppercase;color:#555}
+      .meta{text-align:right;font-size:10px;color:#444;line-height:1.5}
+      .cards{display:flex;gap:8px;margin:10px 0 2px}
+      .card{flex:1;background:#f2f2f2;border-radius:6px;border-left:4px solid #111;padding:8px 10px}
+      .card b{display:block;font-size:22px;font-weight:900;line-height:1.15}
+      .card span{font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#555}
+      table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:12px}
+      thead{display:table-header-group}
+      tr{break-inside:avoid}
+      th,td{padding:4px 5px;text-align:left;overflow-wrap:break-word}
+      .sup th{background:#1f1f1f;color:#fff;font-size:12px;padding:6px 8px}
+      .sup div{display:flex;justify-content:space-between}
+      .cols th{font-size:9px;text-transform:uppercase;letter-spacing:.5px;color:#444;background:#e9e9e9;border-bottom:1.5px solid #111}
+      td{height:25px;border-bottom:1px solid #bbb;vertical-align:middle}
+      tbody tr:nth-child(even) td{background:#f8f8f8}
+      th.r,td.r{text-align:right}
+      th.c,td.c{text-align:center}
+      .item{font-weight:700;font-size:11.5px}
+      .mute,small{color:#666}
+      small{font-size:9px;font-weight:400}
+      .qty{font-weight:800;font-size:12px}
+      td.note{border-left:1px solid #bbb;border-right:1px solid #bbb}
+      .tag{display:inline-block;min-width:34px;font-size:8.5px;font-weight:800;padding:1px 4px;border-radius:3px;border:1px solid #777}
+      .tag.Out{background:#111;border-color:#111;color:#fff}
+      .box{display:inline-block;width:12px;height:12px;border:1.3px solid #333;border-radius:2px;vertical-align:middle}
+      .gt{display:flex;justify-content:space-between;align-items:center;background:#1f1f1f;color:#fff;border-radius:6px;padding:10px 12px;margin-top:14px;font-weight:800;letter-spacing:1px;break-inside:avoid}
+      .gt b{font-size:20px}
+      .sig{display:flex;gap:36px;margin-top:46px;break-inside:avoid}
+      .sig div{flex:1;border-top:1px solid #111;text-align:center;padding-top:4px;font-size:10px;color:#444}
     </style></head><body>
-      <div class="hd"><h2>OvenX ${E(activeBranch)} — Shopping List</h2><div class="meta">Printed: ${new Date().toLocaleString('en-PK')}<br>By: ${E(currentStaff)}${lc ? '<br>Based on closing: ' + E(lc.bizday) : ''}</div></div>
-      <div class="sum"><div><b>${rows.length}</b>Items to buy</div><div><b>${nOut}</b>Out of stock</div><div><b>${Object.keys(groups).length}</b>Suppliers</div><div><b>Rs ${F(grand, 0)}</b>Estimated total</div></div>
-      ${sec}
-      <div class="gt"><span>GRAND TOTAL (estimated)</span><span>Rs ${F(grand, 0)}</span></div>
+      <div class="hd">
+        <div><div class="brand">OvenX ${E(activeBranch)}</div><div class="title">Shopping List</div></div>
+        <div class="meta">Printed: ${new Date().toLocaleString('en-PK')}<br>By: ${E(currentStaff)}${lc ? '<br>Based on closing: ' + E(lc.bizday) : ''}</div>
+      </div>
+      <div class="cards">
+        ${card(rows.length, 'Items to buy')}
+        ${card(nOut, 'Out of stock')}
+        ${card(nSup, 'Suppliers')}
+        ${card(grand > 0 ? 'Rs ' + F(grand, 0) : 'Rs ______', 'Estimated total')}
+      </div>
+      ${sections}
+      <div class="gt"><span>GRAND TOTAL (ESTIMATED)</span><b>${grand > 0 ? 'Rs ' + F(grand, 0) : 'Rs ______________'}</b></div>
       <div class="sig"><div>Prepared by</div><div>Approved by</div><div>Purchaser</div></div>
-      <script>window.onload=function(){window.print()}<\/script></body></html>`);
-    w.document.close();
+    </body></html>`;
+
+    const old = document.getElementById('buy-print-frame');
+    if (old) old.remove();
+    const frame = document.createElement('iframe');
+    frame.id = 'buy-print-frame';
+    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+    document.body.appendChild(frame);
+    const doc = frame.contentWindow.document;
+    doc.open(); doc.write(html); doc.close();
+    setTimeout(() => { frame.contentWindow.focus(); frame.contentWindow.print(); }, 300);
   };
 })();
 </script>
