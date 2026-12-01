@@ -1099,6 +1099,13 @@ img,canvas,video{max-width:100%}
       <input class="sc-pct-input" type="number" id="tax-pct" value="16" min="0" max="30" oninput="taxPercent=parseFloat(this.value)||0; renderOrderTotals(); saveTableOrder();" style="width:45px;margin-left:4px;">
       <span style="font-size:12px;color:var(--text3);">%</span>
     </div>
+    
+    <!-- NEW: Tax Type Selector -->
+    <div style="display:flex;gap:3px;margin-left:auto;">
+      <button class="tax-type-btn active" id="tax-type-cash" onclick="setTaxType('cash')" style="padding:3px 7px;border-radius:5px;border:1px solid var(--border);background:rgba(39,174,96,0.2);color:var(--green);font-size:11px;font-weight:700;cursor:pointer;transition:.15s;">Cash</button>
+      <button class="tax-type-btn" id="tax-type-card" onclick="setTaxType('card')" style="padding:3px 7px;border-radius:5px;border:1px solid var(--border);background:var(--surface3);color:var(--text2);font-size:11px;font-weight:700;cursor:pointer;transition:.15s;">Card</button>
+      <button class="tax-type-btn" id="tax-type-online" onclick="setTaxType('online')" style="padding:3px 7px;border-radius:5px;border:1px solid var(--border);background:var(--surface3);color:var(--text2);font-size:11px;font-weight:700;cursor:pointer;transition:.15s;">Online</button>
+    </div>
   </div>
   <div class="order-totals" id="order-totals"></div>
   <div class="order-actions" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-bottom:6px;">
@@ -2660,9 +2667,11 @@ function parseItemsTextToItems(text) {
 
 // One sold line → list of recipes to use (or a direct stock item for bottled drinks).
 function expandSaleItem(item, ctx) {
-  const q = Number(item.qty) || 0;
+  let q = Number(item.qty) || 0;
   const res = { parts: [], missing: [], isDeal: false };
   if (!q || !item.name) return res;
+  const nx = String(item.name).match(/^\s*(\d+)\s*x\s+(.+)$/i);
+  if (nx) { q *= Number(nx[1]); item = { ...item, name: nx[2].trim() }; }
   const direct = findRecipeName(item.name, ctx);
   if (direct) { res.parts.push({ recipe: direct, qty: q }); return res; }
 
@@ -4335,6 +4344,35 @@ function toggleTax() {
   renderOrderTotals();
   saveTableOrder();
 }
+function setTaxType(type) {
+    // 1. Update UI buttons
+    document.querySelectorAll('.tax-type-btn').forEach(b => {
+        b.classList.remove('active');
+        b.style.background = 'var(--surface3)';
+        b.style.color = 'var(--text2)';
+    });
+    const activeBtn = document.getElementById('tax-type-' + type);
+    if (activeBtn) {
+        activeBtn.classList.add('active');
+        activeBtn.style.background = 'rgba(39,174,96,0.2)';
+        activeBtn.style.color = 'var(--green)';
+    }
+
+    // 2. Set the tax percentage based on the type
+    let newPct = 16; // Default Cash tax
+    if (type === 'card') newPct = 8;   // Change to your Card tax rate
+    if (type === 'online') newPct = 8; // Change to your Online tax rate
+    
+    document.getElementById('tax-pct').value = newPct;
+    taxPercent = newPct;
+    
+    // 3. Make sure tax is enabled and recalculate
+    if (!taxEnabled) { toggleTax(); } 
+    
+    renderOrderTotals();
+    saveTableOrder();
+    showToast('Tax type set to ' + type.toUpperCase() + ' (' + newPct + '%)');
+}
 function syncSCUI() {
   document.getElementById('sc-toggle-btn').classList.toggle('on', scEnabled);
   document.getElementById('sc-pct').value = scPercent;
@@ -4630,6 +4668,11 @@ function openDealFlavorModal(deal, flavors) {
 // ORDER MANAGEMENT
 // ══════════════════════════════════
 function addItemToOrder(item, price, qty=1, note='') {
+  const _fd = dealsData.find(d => d.n === item.n);
+  if (_fd && dealFlavorMap[_fd.n] && !String(note || '').trim()) {
+    openDealFlavorModal(_fd, dealFlavorMap[_fd.n]);   // force the flavour pick
+    return;
+  }
   const wasSentAlready = !!currentOrder.id || !!currentOrder.sentToKitchen;
   const existing = currentOrder.items.find(i => i.name===item.n && i.note===note && !i.returned);
   if (existing) {
@@ -4789,6 +4832,7 @@ function saveTableOrder() {
   currentOrder.scPct      = getSCPct();
   currentOrder.taxEnabled = taxEnabled; // Save Tax toggle
   currentOrder.taxPercent = parseFloat(document.getElementById('tax-pct').value) || 0;
+  currentOrder.taxType    = document.getElementById('tax-type-cash').classList.contains('active') ? 'cash' : (document.getElementById('tax-type-card').classList.contains('active') ? 'card' : 'online');
   currentOrder.discAmount = parseFloat(document.getElementById('disc-amount').value) || 0;
   currentOrder.discType   = discType;
   currentOrder.customerName  = document.getElementById('order-customer-name').value;
@@ -4819,6 +4863,10 @@ function saveTableOrder() {
       
     sbWrite('kitchen_orders', 'update', {
       items: itemsText,
+      // Add this line if you want the kitchen to see the tax type
+      tax_type: currentOrder.taxType || 'cash', 
+      // Add this line if you want the kitchen to see the tax type
+      tax_type: currentOrder.taxType || 'cash', 
       // ✅ FIX: Keep the actual address. Do NOT overwrite with "DEL 1"
       location: isDelivery ? (addr || currentOrder.table) : currentOrder.table, 
       delivery_fee: delCharge,
@@ -6222,7 +6270,8 @@ async function completePayment() {
   if (payBtn) { payBtn.disabled = true; payBtn.textContent = '⏳ Processing...'; payBtn.style.opacity = '0.6'; }
  
   try {
-    const grand = parseInt(document.getElementById('pay-grand-total').textContent.replace('Rs ', '')) || 0;
+    const _noFl = currentOrder.items.find(i => !i.returned && dealFlavorMap[i.name] && !String(i.note || '').trim());
+    if (_noFl) { showToast('Pick the pizza flavour for ' + _noFl.name + ' before payment', 'error'); throw new Error('validation'); }
  
     // FIX: throw (not return) so finally always fires and button re-enables
     if (payMethod === 'cash') {
@@ -9144,49 +9193,37 @@ async function fpEditPrice(k) {
 let _fpSelectedFlavors = [];
 let _fpCurrentItem = null;
 
+let _fpMax = 2;
 function fpAdd(k) {
-  const i = window._fpMatches[k]; 
+  const i = window._fpMatches[k];
   if (!i) return;
-  
-  // ONLY trigger the flavour menu for Combo 3
-  const needsFlavors = i.name.trim().toLowerCase() === 'combo 3';
-  
-  if (needsFlavors) {
+  const flavors = dealFlavorMap[i.name.trim()];
+  if (flavors && flavors.length) {
     _fpCurrentItem = i;
     _fpSelectedFlavors = [];
-    
-    // Hardcode the flavours for the modal to avoid any map conflicts
-    const flavors = ['Chicken Tikka', 'Chicken Fajita', 'Chicken Supreme', 'Cheese Lover', 'Veg Lover', 'Sicilian Pizza'];
-    
+    _fpMax = ({'Family Feast':2,'The Roll Out':2,'Double Crunch':2,'Combo 3':2})[i.name.trim()] || 1;
     document.getElementById('fp-flavor-title').textContent = i.name;
-    document.getElementById('fp-flavor-sub').textContent = 'Select flavours for this combo (max 2):';
-    
-    const optsContainer = document.getElementById('fp-flavor-options');
-    optsContainer.innerHTML = flavors.map(fl => `
+    document.getElementById('fp-flavor-sub').textContent = 'Select ' + _fpMax + ' flavour(s) for this deal:';
+    document.getElementById('fp-flavor-options').innerHTML = flavors.map(fl => `
       <div class="size-opt" onclick="toggleFpFlavor('${fl}', this)" style="padding:10px 4px;">
         <div class="size-opt-name" style="font-size:12px;">${fl}</div>
-      </div>
-    `).join('');
-    
+      </div>`).join('');
     document.getElementById('fp-flavor-confirm').onclick = () => {
-      if (_fpSelectedFlavors.length === 0) {
-        showToast('Please select at least one flavour', 'error');
+      if (_fpSelectedFlavors.length < _fpMax) {
+        showToast('Please select ' + _fpMax + ' flavour(s)', 'error');
         return;
       }
-      const finalName = `${i.name} (${_fpSelectedFlavors.join(' + ')})`;
-      fpPush(finalName, i.price);
+      fpPush(`${i.name} (${_fpSelectedFlavors.join(' + ')})`, i.price);
       closeModal('fp-flavor-modal');
     };
-    
     document.getElementById('fp-flavor-modal').classList.add('open');
     return;
   }
-  
   fpPush(i.name, i.price);
 }
 
 function toggleFpFlavor(flavor, btnElement) {
-  const maxFlavors = 2;
+  const maxFlavors = _fpMax;
   const idx = _fpSelectedFlavors.indexOf(flavor);
 
   // If already selected once, add it again (allows same flavour twice)
@@ -10483,10 +10520,7 @@ async function _fetchAndOpenAdminTxModal(billNo) {
     };
     // Parse items from itemsText
     if (t.items_text) {
-      tx.items = t.items_text.split(',').map(s => {
-        const m = s.trim().match(/^(\d+)x\s+(.+)/);
-        return m ? { qty: parseInt(m[1]), name: m[2].trim(), price: 0 } : null;
-      }).filter(Boolean);
+      tx.items = parseItemsTextToItems(t.items_text).map(i => ({ ...i, price: 0 }));
     }
     _openAdminTxModalWithData(tx);
   } catch(e) {
@@ -10649,7 +10683,7 @@ async function adminTxSave() {
 
   // Build new items_text
   const newItemsText = newItems.length
-    ? newItems.map(i => `${i.qty}x ${i.name}`).join(', ')
+    ? newItems.map(i => `${i.qty}x ${i.name}${i.note ? ' [' + i.note + ']' : ''}`).join(', ')
     : (document.getElementById('atm-raw-items')?.value || _adminTxCurrent.itemsText || '');
 
   // Build items array for JSONB
@@ -10682,8 +10716,9 @@ async function adminTxSave() {
     const { error: updErr } = await updQuery;
     if (updErr) throw updErr;
 
-    if (itemsForDB.length) {
-      await deductInventoryForSale({ billNo: _adminTxCurrent.billNo, items: itemsForDB, type: _adminTxCurrent.type }, _adminTxDate);
+    const _reItems = parseItemsTextToItems(newItemsText);
+    if (_reItems.length) {
+      await deductInventoryForSale({ billNo: _adminTxCurrent.billNo, items: _reItems, type: _adminTxCurrent.type }, _adminTxDate);
     }
       
 
@@ -11995,7 +12030,7 @@ async function aCalcConsumption() {
   if (mis.length) html += warnBox('⚠ Deal parts that could not be matched to a recipe', mis.map(([n, q]) => line(n, q + ' deal(s)')).join(''));
   const clash = Object.values(unitsPerCanon).filter(l => l.length > 1);
   if (clash.length) html += warnBox('⚠ Same ingredient used in two different units — change the recipes to one unit',
-    clash.map(l => line(l[0].name, l.map(r => _aFmtQty(r.qty, r.unit)).join('  +  '))).join(''));
+    clash.map(l => l.map(r => line(r.name + ' in ' + r.unit + ' → ' + Object.keys(r.sources).join(', '), _aFmtQty(r.qty, r.unit))).join('')).join(''));
 
   if (!rows.length) { el.innerHTML = html + note('No ingredient usage found for this period. ' + recipeCount + ' recipes loaded.'); return; }
   const food = rows.filter(r => !r.isPackaging), pack = rows.filter(r => r.isPackaging);
