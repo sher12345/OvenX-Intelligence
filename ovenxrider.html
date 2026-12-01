@@ -233,7 +233,7 @@ const sb=supabase.createClient("https://frjcefugnvitexxcated.supabase.co","sb_pu
 const $=id=>document.getElementById(id);
 const PM={cash:['💵 Cash','var(--green)','rgba(61,220,132,.15)'],jazzcash:['📱 JazzCash/EasyPaisa','var(--orange)','rgba(255,200,87,.15)'],card:['💳 Card','var(--blue)','rgba(108,184,255,.15)'],bank:['🏦 Bank transfer','var(--vio)','rgba(167,139,250,.15)'],credited:['📋 Credited','var(--red)','rgba(255,107,122,.15)']};
 const VAPID_PUBLIC_KEY='BOdmHMXuxddCoLIVccuCtVPZIH27zq-tubxLhdMDRu_VonBlHUcZeUSc-IvDoa6tM9EL0mrLYOjWEqY9WBgcNoQ';
-const MANAGER_PIN='1234';
+
 let riderId=null,riderName='',riderPhone='',riderBranch='MULTAN',dutyStatus='on-duty',_poll=null,_lastDone=[],_audio=null,_seen=new Set(),_seeded=false,_cur=0;
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>'Rs '+Number(n||0).toLocaleString();
@@ -572,7 +572,7 @@ ${o.customer_name?`<p>👤 ${esc(o.customer_name)}</p>`:''}${o.phone?`<p style="
 ${pm?`<span class="pm" style="background:${pm[2]};color:${pm[1]}">${pm[0]}</span>${cr?'<span style="font-size:12px;color:var(--red);margin-left:8px;font-weight:700">— not collected</span>':''}`:''}
 <div class="hit">${items.map(it=>`<div class="it"><em>${esc(it.qty)}${it.qty!=='•'?'×':''}</em><div>${esc(it.name)}${it.notes.filter(n=>n&&n!=='Smart Add-on'&&n!=='Add-on').map(n=>`<small>${esc(n)}</small>`).join('')}</div></div>`).join('')||'<p>—</p>'}</div>
 <div class="times"><span>🕐 Received <b>${tm(o.created_at)}</b></span><span>✅ Delivered <b class="g">${tm(o.completed_at)}</b></span></div>
-<button class="settle ${o.settled?'ok':''}" onclick="settleOrder('${esc(o.id)}',${!o.settled})">${o.settled?'✅ HISAB DONE'+(o.settled_at?' · '+tm(o.settled_at):''):'💰 MARK HISAB DONE (Manager)'}</button>
+${o.settled?`<div class="settle ok" style="display:flex;align-items:center;justify-content:center">✅ HISAB DONE${o.settled_at?' · '+tm(o.settled_at):''}</div>`:''}
 <div class="mini"><div class="row"><span>Shop amount</span><b class="num">${fmt(shop)}</b></div><div class="row"><span>Delivery fee</span><b class="num" style="color:var(--green)">${fmt(fee)}</b></div>
 ${disc>0?`<div class="row"><span>Discount applied</span><b class="num" style="color:var(--red)">−${fmt(disc)}</b></div>`:''}
 <div class="row">${non?`<span style="color:var(--green);font-weight:700">💵 Pay to rider (delivery fee)</span><b class="num" style="color:var(--green)">${fmt(fee)}</b>`:`<span style="color:var(--blue);font-weight:700">Hand over to shop (food + tax)</span><b class="num" style="color:var(--blue)">${fmt(shop+tax)}</b>`}</div>
@@ -580,9 +580,6 @@ ${disc>0?`<div class="row"><span>Discount applied</span><b class="num" style="co
 <div class="eos"><small>🔴 End of shift — hand over</small><b class="num">${fmt(pending)}</b><p>to the manager or cashier</p>
 ${payRider>0?`<p style="color:var(--blue);font-weight:700;margin-top:8px">Shop pays you: ${fmt(payRider)}</p>`:''}<p style="margin-top:8px">Your delivery fees (you keep): <span style="color:var(--green);font-weight:700">${fmt(fees)}</span></p></div>`}
 
-async function settleOrder(id,done){const pin=await ask({title:'Manager PIN',sub:done?'Confirm the money was received.':'Confirm to undo this settlement.',input:'password',mode:'numeric',ph:'PIN',opts:[{label:'Confirm',val:1,cls:'grn'}]});
-if(pin===null)return;if(pin!==MANAGER_PIN){showToast('Wrong PIN','error');return}
-try{const{error}=await sb.from('kitchen_orders').update({settled:done,settled_at:done?new Date().toISOString():null}).eq('id',id);if(error)throw error;showToast(done?'Marked settled':'Settlement undone',done?'success':'info');loadOrders()}catch(e){showToast('Error: '+e.message,'error')}}
 
 function showSlip(){const LABEL={cash:'Cash',jazzcash:'JazzCash/EasyPaisa',card:'Card',bank:'Bank Transfer',credited:'Credited'};let hand=0,pay=0,fees=0;
 const rows=_lastDone.slice().reverse().map((o,i)=>{const non=NONCASH.includes(o.payment_method),food=(o.subtotal||0)+(o.tax||0),fee=o.delivery_fee||0;fees+=fee;if(!o.settled){if(non)pay+=fee;else hand+=food}
