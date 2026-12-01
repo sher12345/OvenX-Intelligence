@@ -14509,3 +14509,123 @@ async function loadDrafts() {
 /* top-left corner cell stays above everything when scrolling both ways */
 #astock-body table tr > th:first-child{ z-index:6 !important; left:0; }
 </style>
+<style>
+  .ox-pick{flex:1;min-width:0;display:flex;justify-content:space-between;gap:8px;background:#1c1f27;border:1px solid rgba(255,255,255,.1);border-radius:7px;padding:8px 10px;color:#f0f0f0;font-family:'Outfit',sans-serif;font-size:13px;cursor:pointer;text-align:left}
+  .ox-pick:focus{border-color:#e67e22;outline:none}
+  #ox-pop{position:fixed;z-index:99999;display:flex;flex-direction:column;background:#202631;border:1px solid #465064;border-radius:8px;box-shadow:0 12px 30px #000a;overflow:hidden}
+  #ox-pop input{margin:8px;padding:10px;border-radius:6px;border:1px solid #e67e22;background:#161b24;color:#fff;font-family:'Outfit',sans-serif;font-size:16px;outline:none}
+  #ox-pop .list{overflow-y:auto;flex:1}
+  #ox-pop .opt{padding:10px 12px;font-size:13px;color:#eee;cursor:pointer}
+  #ox-pop .opt.on{background:#c0392b;color:#fff}
+  #ox-pop .none{padding:12px;font-size:13px;color:#9aa0b0}
+</style>
+<script id="recipe-ingredient-search">
+(function () {
+  'use strict';
+  let pop = null, anchor = null;
+
+  const close = () => { if (pop) pop.remove(); pop = anchor = null; };
+
+  function place() {
+    if (!pop || !anchor.isConnected) return close();
+    const r = anchor.getBoundingClientRect();
+    const below = window.innerHeight - r.bottom - 10, above = r.top - 10;
+    const up = below < 240 && above > below;
+    pop.style.left = r.left + 'px';
+    pop.style.width = r.width + 'px';
+    pop.style.maxHeight = Math.min(340, up ? above : below) + 'px';
+    pop.style.top = up ? 'auto' : (r.bottom + 4) + 'px';
+    pop.style.bottom = up ? (window.innerHeight - r.top + 4) + 'px' : 'auto';
+  }
+
+  function open(btn, sel) {
+    close();
+    anchor = btn;
+    pop = document.createElement('div');
+    pop.id = 'ox-pop';
+    pop.innerHTML = '<input type="text" placeholder="Type ingredient name…" autocomplete="off"><div class="list"></div>';
+    document.body.appendChild(pop);
+
+    const input = pop.querySelector('input'), list = pop.querySelector('.list');
+    const all = Array.from(sel.options).filter(o => o.value)
+      .sort((a, b) => a.text.localeCompare(b.text));
+    let found = [], on = 0;
+
+    const choose = o => {
+      sel.value = o.value;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));  // sets the unit
+      close();
+      const qty = sel.parentElement.querySelector('input[type=number]');
+      if (qty) { qty.focus(); qty.select(); }
+    };
+
+    const mark = () => {
+      list.querySelectorAll('.opt').forEach((el, i) => el.classList.toggle('on', i === on));
+      const cur = list.querySelector('.opt.on');
+      if (cur) cur.scrollIntoView({ block: 'nearest' });
+    };
+
+    const draw = () => {
+      const q = input.value.toLowerCase().trim(), words = q.split(/\s+/);
+      found = all.filter(o => words.every(w => o.text.toLowerCase().includes(w)));
+      if (q) found.sort((a, b) => b.text.toLowerCase().startsWith(q) - a.text.toLowerCase().startsWith(q));
+      on = 0;
+      list.innerHTML = found.length ? '' : '<div class="none">No matching ingredient</div>';
+      found.forEach(o => {
+        const el = document.createElement('div');
+        el.className = 'opt';
+        el.textContent = o.text;
+        el.onclick = () => choose(o);
+        list.appendChild(el);
+      });
+      mark();
+    };
+
+    input.oninput = draw;
+    input.onkeydown = e => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); on = Math.min(on + 1, found.length - 1); mark(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); on = Math.max(on - 1, 0); mark(); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (found[on]) choose(found[on]); }
+      else if (e.key === 'Escape') { close(); btn.focus(); }
+      else if (e.key === 'Tab') close();
+    };
+
+    draw();
+    place();
+    input.focus();
+  }
+
+  function enhance(sel) {
+    if (sel.dataset.oxPick) return;
+    sel.dataset.oxPick = '1';
+    // a button, so the recipe Save function still reads the same fields
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ox-pick';
+    const label = () => {
+      const o = sel.options[sel.selectedIndex];
+      btn.innerHTML = '<span></span><span>▾</span>';
+      btn.firstChild.textContent = o && o.value ? o.text : '— Select ingredient —';
+    };
+    label();
+    sel.addEventListener('change', label);
+    btn.onclick = () => (anchor === btn ? close() : open(btn, sel));
+    sel.style.display = 'none';
+    sel.after(btn);
+  }
+
+  const wrap = document.getElementById('a-ing-list');
+  const run = () => {
+    wrap.querySelectorAll('select.ing-select').forEach(enhance);
+    if (anchor && !anchor.isConnected) close();
+  };
+  new MutationObserver(run).observe(wrap, { childList: true, subtree: true });
+  run();
+
+  document.addEventListener('mousedown', e => {
+    if (pop && !pop.contains(e.target) && !anchor.contains(e.target)) close();
+  });
+  document.addEventListener('scroll', e => { if (pop && !pop.contains(e.target)) place(); }, true);
+  window.addEventListener('resize', place);
+})();
+</script>
