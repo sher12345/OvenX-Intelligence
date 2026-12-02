@@ -13478,7 +13478,7 @@ function repRow(i, edit) {
 }
 function repHTML(c) {
   const its = _stk.closingItems.filter(i => i.closing_id === c.id && i.counted), edit = !!_stk.repEdit;
-if (!edit) its.forEach(i => { i.grntoday = grnFor(i.ingredient_id, c.bizday); });
+
   const tot = its.reduce((s, i) => s + calcRow(i).x, 0), posCost = its.reduce((s, i) => s + N(i.posconsumed) * N(i.costperunit), 0);
   return `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
       ${stat('Business day', E(c.bizday), '#8e44ad')}${stat('Items counted', its.length, '#2980b9')}${stat('POS consumption cost', R(posCost), '#5dade2')}
