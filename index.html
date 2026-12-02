@@ -7064,6 +7064,7 @@ function buildKitchenItemsHtml(itemsText) { return buildKitchenItemsHtmlFromItem
     if (error || !o) return alert("Error loading order.");
 
     const printArea = document.getElementById('print-area');
+const billNo = o.kot_no || String(o.id).slice(0, 8).toUpperCase();
 
     // Fetch discount card record (if one was saved for this order)
     let card = null;
@@ -7102,7 +7103,7 @@ const discPct = discount > 0 ? Math.round((discount / discBase) * 100) : 0;
             <div style="text-align:center;font-family:'Courier New',Courier,monospace;color:black;padding:10px;">
 
                 <div style="text-align:left;font-size:13px;line-height:1.6;">
-                    <b>Bill No:</b> ${o.id.slice(0,8).toUpperCase()}<br>
+                    <b>Bill No:</b> ${billNo}<br>
                     <b>Date  :</b> ${dateTime}<br>
                     <b>Table :</b> ${escHtml(o.location)}<br>
                     <b>Type  :</b> ${escHtml(o.type)}
@@ -7168,7 +7169,7 @@ ${sc > 0 ? `
         let bigLine = '';
         if (o.type === 'Dine-In') bigLine = 'TABLE ' + escHtml(o.location);
         else if (isCar) bigLine = escHtml(String(o.location).replace('Car Dine:', '').trim());
-        const shortId = String(o.id).slice(0, 6).toUpperCase();
+        const shortId = billNo;
 
         // RECALL LOGIC: if this order was already printed to kitchen, print only what's new
         const allItems = parseKitchenItems(o.items);
@@ -7197,11 +7198,17 @@ ${sc > 0 ? `
                 ${bigLine ? `<div style="font-size:30px;font-weight:700;margin:8px 0 2px;line-height:1.1;">${bigLine}</div>` : ''}
 
                 <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:bold;margin-top:8px;">
-                    <span>#${shortId}</span>
+                    <span style="font-size:20px;font-weight:900;border:2px solid #000;padding:2px 6px;word-break:break-all;">#${shortId}</span>
                     <span>${dateTime}</span>
                 </div>
 
-                <div style="border-top:2px dashed #000;margin:8px 0 10px;"></div>
+                ${(o.customer_name || o.phone || o.type === 'Delivery') ? `
+<div style="text-align:left;font-size:15px;font-weight:bold;line-height:1.45;margin-top:8px;border-top:2px dashed #000;padding-top:5px;">
+  ${o.customer_name ? `Name: ${escHtml(o.customer_name)}<br>` : ''}
+  ${o.phone ? `<span style="font-size:19px;font-weight:900;">Tel: ${escHtml(o.phone)}</span><br>` : ''}
+  ${o.type === 'Delivery' ? `Addr: ${escHtml(o.location)}` : ''}
+</div>` : ''}
+<div style="border-top:2px dashed #000;margin:8px 0 10px;"></div>
 
                 <div style="text-align:left;">
                     ${buildKitchenItemsHtmlFromItems(printItems)}
@@ -11986,6 +11993,7 @@ window.ptPrint = function(id){
   };
 })();
 </script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
