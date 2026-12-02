@@ -1288,20 +1288,26 @@ img,canvas,video{max-width:100%}
 
 <!-- FOODPANDA VIEW -->
 <div class="pos-view" id="view-foodpanda">
-  <div style="width:100%;padding:18px;overflow-y:auto;height:100%;">
-    <div class="section-header">
-      <div class="section-title-bar">🐼 FoodPanda Orders</div>
-      <div style="display:flex;gap:7px;">
-        <button class="refresh-btn" onclick="fpAddNew()" style="color:var(--green);border-color:var(--green);">+ New item / deal</button>
-        <button class="refresh-btn" onclick="fpClear()">Clear</button>
+  <div style="width:100%;padding:0 18px 18px;overflow-y:auto;height:100%;">
+    <div id="fp-head">
+      <div class="fp-head-row">
+        <div class="fp-title">🐼 FoodPanda</div>
+        <div class="fp-totalbox"><span class="fp-tl">TOTAL</span><span id="fp-total">Rs 0</span><span id="fp-count">0 items</span></div>
+        <div id="fp-banner"></div>
+        <div class="fp-btns">
+          <button class="refresh-btn" onclick="fpAddNew()" style="color:var(--green);border-color:var(--green);">+ New item / deal</button>
+          <button class="refresh-btn" onclick="fpClear()">Clear</button>
+          <button class="pay-complete-btn" style="width:auto;padding:12px 22px;" onclick="fpSave()">✅ SAVE <small>(Ctrl+Enter)</small></button>
+        </div>
       </div>
     </div>
-    <input class="menu-search" id="fp-search" placeholder="🔍 Search menu item or deal..." oninput="fpSearch(this.value)" style="width:100%;margin-bottom:8px;padding:12px;font-size:14px;" autocomplete="off">
-    <div id="fp-results" style="max-height:260px;overflow-y:auto;margin-bottom:14px;"></div>
-    <div id="fp-lines" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:8px;margin-bottom:12px;"></div>
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
-      <div style="font-family:'Outfit',sans-serif;font-size:28px;font-weight:900;color:var(--orange);">Total: <span id="fp-total">Rs 0</span></div>
-      <button class="pay-complete-btn" style="width:auto;padding:14px 28px;" onclick="fpSave()">✅ SAVE FOODPANDA SALE</button>
+    <div class="fp-grid">
+      <div>
+        <input class="menu-search" id="fp-search" placeholder="🔍 Type item…  (e.g.  3 zinger  adds 3)" oninput="fpSearch(this.value)" autocomplete="off" style="width:100%;padding:14px;font-size:16px;">
+        <div class="fp-hint">↑↓ choose · Enter add · <b>3 zinger</b> = qty 3 · Esc clear · Ctrl+Enter save · empty box: ↑↓ pick line, + / − qty, Del remove</div>
+        <div id="fp-results"></div>
+      </div>
+      <div><div id="fp-lines"></div></div>
     </div>
   </div>
 </div>
@@ -14729,5 +14735,184 @@ window.stkRecipePOS = async function (fromISO, toISO) {
     b.onclick = () => stkRepRecalcPOS(_stk.repId);
     tbl.closest('div').before(b);
   };
+})();
+</script>
+<style>
+#fp-head{position:sticky;top:0;z-index:20;background:var(--bg);padding:12px 0;border-bottom:2px solid var(--orange);margin-bottom:12px}
+.fp-head-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.fp-title{font-family:'Outfit',sans-serif;font-size:17px;font-weight:800;letter-spacing:1px}
+.fp-totalbox{display:flex;align-items:baseline;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:6px 16px}
+.fp-tl{font-size:11px;font-weight:800;letter-spacing:2px;color:var(--text3)}
+#fp-total{font-family:'Outfit',sans-serif;font-size:34px;font-weight:900;color:var(--orange);line-height:1}
+#fp-count{font-size:12px;color:var(--text2);font-weight:700}
+#fp-banner{flex:1;min-width:160px}
+.fp-btns{display:flex;gap:8px;align-items:center;margin-left:auto}
+.fp-pop{display:inline-block;padding:8px 14px;border-radius:9px;font-weight:800;font-size:14px;background:rgba(39,174,96,.2);color:var(--green);border:1px solid var(--green);animation:fpPop .35s ease}
+.fp-pop.warn{background:rgba(230,126,34,.2);color:var(--orange);border-color:var(--orange)}
+@keyframes fpPop{0%{transform:scale(.85);opacity:0}100%{transform:scale(1);opacity:1}}
+@keyframes fpFlash{0%{background:rgba(39,174,96,.55)}100%{background:var(--surface2)}}
+.fp-grid{display:grid;grid-template-columns:minmax(300px,1fr) minmax(360px,1.2fr);gap:16px;align-items:start}
+@media (max-width:900px){.fp-grid{grid-template-columns:1fr}}
+.fp-hint{font-size:11px;color:var(--text3);margin:6px 0 8px;line-height:1.6}
+.fp-hint b{color:var(--orange)}
+.fp-res{display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;margin-bottom:4px;background:var(--surface2);cursor:pointer}
+.fp-res.sel{border-color:var(--orange);background:rgba(230,126,34,.15)}
+.fp-res .fp-rn{flex:1;font-weight:700}
+.fp-res small{color:var(--text3);font-size:11px}
+.fp-res b{color:var(--orange)}
+.fp-res button{padding:2px 6px;border-radius:4px;background:rgba(255,255,255,.1);border:none;color:#fff;font-size:11px;cursor:pointer}
+#fp-lines{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:6px;max-height:calc(100vh - 230px);overflow-y:auto}
+.fp-line{display:flex;align-items:center;gap:8px;padding:9px 8px;border-radius:8px;border-left:4px solid transparent;background:var(--surface2);margin-bottom:5px}
+.fp-line.sel{border-left-color:var(--orange)}
+.fp-line.flash{animation:fpFlash 1.6s ease-out;border-left-color:var(--green)}
+.fp-line .fp-nm{flex:1;font-weight:700;cursor:pointer}
+.fp-new{background:var(--green);color:#fff;font-size:10px;font-weight:900;padding:2px 7px;border-radius:10px;margin-left:6px}
+.fp-line .qb{width:30px;height:30px;border-radius:7px;border:1px solid var(--border);background:var(--surface3);color:var(--text);cursor:pointer;font-size:16px}
+.fp-line .qn{min-width:26px;text-align:center;font-weight:900;font-size:16px}
+.fp-line input{width:76px;background:var(--surface);border:1px solid var(--border);border-radius:7px;padding:6px;color:var(--orange);font-weight:700;text-align:center}
+.fp-line .lt{width:84px;text-align:right;color:var(--green);font-weight:800}
+.fp-line .rm{width:28px;height:28px;border-radius:6px;background:rgba(192,57,43,.15);border:none;color:var(--red);cursor:pointer}
+.fp-empty{padding:26px;text-align:center;color:var(--text3);font-size:13px}
+</style>
+<script id="foodpanda-upgrade">
+(function () {
+  'use strict';
+  let sel = 0, selLine = 0, flash = null, qtyPrefix = 1, audio = null;
+  const $ = id => document.getElementById(id), E = _xcEsc;
+  const money = n => 'Rs ' + Math.round(n).toLocaleString('en-PK');
+  const focusSearch = () => { const s = $('fp-search'); if (s) { s.focus(); s.select(); } };
+
+  function beep() {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = 880; g.gain.value = 0.05;
+      o.connect(g); g.connect(audio.destination);
+      o.start(); o.stop(audio.currentTime + 0.08);
+    } catch (e) {}
+  }
+  function banner(text, cls) { const b = $('fp-banner'); if (b) b.innerHTML = '<span class="fp-pop ' + (cls || '') + '">' + E(text) + '</span>'; }
+
+  function totals() {
+    const t = fpLines.reduce((s, l) => s + l.price * l.qty, 0), n = fpLines.reduce((s, l) => s + l.qty, 0);
+    if ($('fp-total')) $('fp-total').textContent = money(t);
+    if ($('fp-count')) $('fp-count').textContent = n + (n === 1 ? ' item' : ' items');
+  }
+
+  /* ---------- results ---------- */
+  window.fpSearch = function (v) {
+    const box = $('fp-results'); if (!box) return;
+    v = (v || '').trim();
+    const m = v.match(/^(\d+)\s+(.+)$/);
+    qtyPrefix = m ? Math.max(1, parseInt(m[1], 10)) : 1;
+    const q = (m ? m[2] : v).toLowerCase();
+    if (q.length < 2) { box.innerHTML = ''; window._fpMatches = []; return; }
+    const words = q.split(/\s+/);
+    const list = fpAllItems().filter(i => words.every(w => i.name.toLowerCase().includes(w))).slice(0, 30);
+    window._fpMatches = list; sel = 0;
+    box.innerHTML = list.length
+      ? (qtyPrefix > 1 ? '<div class="fp-hint">Will add <b>' + qtyPrefix + '×</b></div>' : '') +
+        list.map((i, k) => '<div class="fp-res ' + (k === 0 ? 'sel' : '') + '" onclick="fpAdd(' + k + ')"><div class="fp-rn">' + E(i.name) + ' <small>' + E(i.cat) + '</small></div><b>Rs ' + i.price + '</b><button onclick="event.stopPropagation();fpEditPrice(' + k + ')" title="Change price">✏️</button></div>').join('')
+      : '<div class="fp-empty">Not found — use "+ New item / deal"</div>';
+  };
+  function markRes() {
+    document.querySelectorAll('#fp-results .fp-res').forEach((el, i) => el.classList.toggle('sel', i === sel));
+    const c = document.querySelector('#fp-results .fp-res.sel'); if (c) c.scrollIntoView({ block: 'nearest' });
+  }
+  function markSel() {
+    document.querySelectorAll('#fp-lines .fp-line').forEach((el, i) => el.classList.toggle('sel', i === selLine));
+  }
+  window.fpSelLine = function (i) { selLine = i; markSel(); };
+
+  /* ---------- order lines ---------- */
+  window.fpPush = function (name, price) {
+    const q = qtyPrefix || 1; qtyPrefix = 1;
+    let l = fpLines.find(x => x.name === name);
+    if (l) { l.qty += q; fpLines.splice(fpLines.indexOf(l), 1); }
+    else l = { name, price: Number(price) || 0, qty: q };
+    fpLines.unshift(l);                       // newest / changed line goes to the top
+    flash = l; selLine = 0;
+    fpRender();
+    banner('✔ Added ' + q + '× ' + name + ' — now ' + l.qty);
+    beep();
+    const s = $('fp-search'); if (s) s.value = '';
+    window.fpSearch('');
+    focusSearch();
+  };
+
+  window.fpRender = function () {
+    const el = $('fp-lines'); if (!el) return;
+    if (selLine >= fpLines.length) selLine = Math.max(0, fpLines.length - 1);
+    el.innerHTML = fpLines.length ? fpLines.map((l, i) =>
+      '<div class="fp-line ' + (i === selLine ? 'sel' : '') + (l === flash ? ' flash' : '') + '">' +
+        '<div class="fp-nm" onclick="fpSelLine(' + i + ')">' + E(l.name) + (l === flash ? '<span class="fp-new">✔ ADDED</span>' : '') + '</div>' +
+        '<button class="qb" onclick="fpQty(' + i + ',-1)">−</button><span class="qn">' + l.qty + '</span><button class="qb" onclick="fpQty(' + i + ',1)">+</button>' +
+        '<input type="number" min="0" value="' + l.price + '" oninput="fpPrice(' + i + ',this.value)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();document.getElementById(\'fp-search\').focus();}">' +
+        '<span class="lt" id="fp-lt-' + i + '">' + money(l.price * l.qty) + '</span>' +
+        '<button class="rm" onclick="fpQty(' + i + ',-99999)" title="Remove">✕</button></div>').join('')
+      : '<div class="fp-empty">No items yet — type in the search box and press Enter</div>';
+    flash = null;
+    totals();
+  };
+  window.fpPrice = function (i, v) {
+    if (!fpLines[i]) return;
+    fpLines[i].price = parseFloat(v) || 0;
+    const t = $('fp-lt-' + i); if (t) t.textContent = money(fpLines[i].price * fpLines[i].qty);
+    totals();
+  };
+
+  const origClear = window.fpClear;
+  window.fpClear = function () {
+    if (fpLines.length && !confirm('Clear all items from this FoodPanda order?')) return;
+    origClear(); banner('Order cleared', 'warn'); focusSearch();
+  };
+  const origSave = window.fpSave;
+  window.fpSave = async function () {
+    const had = fpLines.length, total = fpLines.reduce((s, l) => s + l.price * l.qty, 0);
+    await origSave();
+    if (had && !fpLines.length) banner('✅ Saved ' + money(total));
+    focusSearch();
+  };
+
+  /* ---------- keyboard ---------- */
+  const s = $('fp-search');
+  if (s) s.addEventListener('keydown', e => {
+    const has = s.value.trim().length > 0, res = window._fpMatches || [];
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const d = e.key === 'ArrowDown' ? 1 : -1;
+      if (has && res.length) { sel = (sel + d + res.length) % res.length; markRes(); }
+      else if (fpLines.length) { selLine = Math.max(0, Math.min(fpLines.length - 1, selLine + d)); markSel(); }
+    } else if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      if (has && res.length) fpAdd(sel);
+      else if (has) showToast('No match', 'error');
+    } else if (!has && (e.key === '+' || e.key === '=')) { e.preventDefault(); if (fpLines.length) fpQty(selLine, 1); }
+    else if (!has && (e.key === '-' || e.key === '_')) { e.preventDefault(); if (fpLines.length) fpQty(selLine, -1); }
+    else if (!has && e.key === 'Delete') { e.preventDefault(); if (fpLines.length) fpQty(selLine, -99999); }
+    else if (e.key === 'Escape') { s.value = ''; window.fpSearch(''); }
+  });
+
+  document.addEventListener('keydown', e => {
+    const v = $('fp-view-check') || $('view-foodpanda');
+    if (!v || !v.classList.contains('active')) return;
+    const modal = $('fp-flavor-modal');
+    if (modal && modal.classList.contains('open')) {          // flavour picker: Enter / Esc / 1-9
+      if (e.key === 'Enter') { e.preventDefault(); $('fp-flavor-confirm').click(); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeModal('fp-flavor-modal'); focusSearch(); }
+      else if (/^[1-9]$/.test(e.key)) {
+        const o = modal.querySelectorAll('#fp-flavor-options .size-opt')[+e.key - 1];
+        if (o) { e.preventDefault(); o.click(); }
+      }
+      return;
+    }
+    const a = document.activeElement;
+    if (a && a !== document.body && !v.contains(a)) return;   // typing in some other popup
+    if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); fpSave(); }
+    else if (e.ctrlKey && e.key === 'Delete') { e.preventDefault(); fpClear(); }
+    else if (e.key === 'F2' || (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test((a && a.tagName) || ''))) { e.preventDefault(); focusSearch(); }
+  }, true);
+
+  fpRender();
 })();
 </script>
