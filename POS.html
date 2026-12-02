@@ -13357,14 +13357,9 @@ window.stkCloseLoadPOS = async function () {
   if (!ws || !we || !ws.value || !we.value) return;
   if (ws.value >= we.value) { showToast('Shift start must be before shift end', 'error'); return; }
   const fromISO = _dtLocalToISO(ws.value), toISO = _dtLocalToISO(we.value);
-  const pos = {};
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await sb.from('pos_consumption').select('ingredient_id,qty')
-      .eq('branch', activeBranch).gte('created_at', fromISO).lt('created_at', toISO).order('id').range(from, from + 999);
-    if (error) { showToast('POS usage load failed: ' + error.message, 'error'); break; }
-    (data || []).forEach(r => { pos[r.ingredient_id] = (pos[r.ingredient_id] || 0) + N(r.qty); });
-    if (!data || data.length < 1000) break;
-  }
+  let pos = {};
+  try { pos = await stkRecipePOS(fromISO, toISO); }
+  catch (e) { showToast('POS usage load failed: ' + e.message, 'error'); }
   _stkPOS = pos;
   document.querySelectorAll('#astock-body tr[data-id]').forEach(tr => {
     const p = pos[tr.dataset.id] || 0;
@@ -14665,5 +14660,74 @@ async function loadDrafts() {
   });
   document.addEventListener('scroll', e => { if (pop && !pop.contains(e.target)) place(); }, true);
   window.addEventListener('resize', place);
+})();
+</script>
+<script>
+window.stkRecipePOS = async function (fromISO, toISO) {
+  const rows = await _xcFetchAll(fromISO, toISO);
+  const ctx = await buildConsCtx();            // fresh recipes + ingredient index
+  const acc = newConsAcc();
+  rows.filter(t => !_XC_NON_BILL.includes(t.method)).forEach(t => {
+    const items = _aTxItems(t);
+    if (items.length) computeUsage(items, t.type, ctx, acc);
+  });
+  const pos = {};
+  acc.agg.forEach(r => {
+    const ing = resolveIng(r, ctx.idx);
+    if (!ing) return;
+    pos[ing.id] = (pos[ing.id] || 0) + convertQtyToUnit(r.qty, r.unit, ing.unit);
+  });
+  return pos;
+};
+</script>
+<script>
+(function () {
+  'use strict';
+  window.stkRepRecalcPOS = async function (cid) {
+    const c = _stk.closing.find(x => x.id === cid); if (!c) return;
+    const f = document.getElementById('a-date-from').value, t = document.getElementById('a-date-to').value;
+    if (!f || !t) { showToast('Set the date range at the top of Analytics first', 'error'); return; }
+    if (!confirm('Replace POS used for closing ' + c.bizday + ' with the Consumption tab figures for:\n\n' +
+      f.replace('T', ' ') + '  →  ' + t.replace('T', ' ') + '\n\nContinue?')) return;
+    showToast('Calculating from Consumption…', 'success');
+
+    await aLoadTransactions();                         // same bills the Consumption tab uses
+    const { acc, ctx } = await aComputeConsumption();  // same calculation as the tab
+    const pos = {};
+    acc.agg.forEach(r => {
+      const ing = resolveIng(r, ctx.idx); if (!ing) return;
+      pos[ing.id] = (pos[ing.id] || 0) + convertQtyToUnit(r.qty, r.unit, ing.unit);
+    });
+
+    const its = _stk.closingItems.filter(i => i.closing_id === cid && i.counted);
+    let tot = 0;
+    for (const i of its) {
+      const posconsumed = Math.round((pos[i.ingredient_id] || 0) * 1000) / 1000;
+      const expected = _stkN(i.opening) + _stkN(i.grntoday) - posconsumed;
+      const variance = _stkN(i.physical) - expected;
+      const patch = { posconsumed, expected, variance, variancecost: variance * _stkN(i.costperunit) };
+      const r = await sbWrite('pos_closing_items', 'update', patch, { eq: [['id', i.id]] });
+      if (r.error) { showToast('Save failed: ' + r.error, 'error'); return; }
+      Object.assign(i, patch); tot += patch.variancecost;
+    }
+    await sbWrite('pos_closing', 'update', { variancecost: tot }, { eq: [['id', cid]] });
+    c.variancecost = tot;
+    showToast('POS used updated from Consumption ✅', 'success');
+    stkRender();
+  };
+
+  const prev = window.stkRender;
+  window.stkRender = function () {
+    prev.apply(this, arguments);
+    if (_stk.view !== 'hist' || !_stk.repId || _stk.repEdit) return;
+    const body = document.getElementById('astock-body');
+    const tbl = document.getElementById('rp-table');
+    if (!body || !tbl) return;
+    const b = document.createElement('button');
+    b.textContent = '🔄 Recalculate POS used from Consumption';
+    b.style.cssText = _stkBtn('#2980b9') + 'margin-bottom:8px;';
+    b.onclick = () => stkRepRecalcPOS(_stk.repId);
+    tbl.closest('div').before(b);
+  };
 })();
 </script>
