@@ -11945,11 +11945,12 @@ function _aBizdayOf(localStr) {
 async function aFetchDeducted(idx) {
   const out = new Map();
   try {
-    const from = _aBizdayOf(document.getElementById('a-date-from').value);
-    const to = _aBizdayOf(document.getElementById('a-date-to').value);
+    const fromISO = _dtLocalToISO(document.getElementById('a-date-from').value);
+    const toISO = _dtLocalToISO(document.getElementById('a-date-to').value);
     for (let start = 0; start < 200000; start += 1000) {
       const { data, error } = await sb.from('pos_consumption').select('ingredient_id,itemname,qty,unit')
-        .eq('branch', activeBranch).gte('bizday', from).lte('bizday', to).range(start, start + 999);
+        .eq('branch', activeBranch).gte('created_at', fromISO).lte('created_at', toISO)
+        .order('id').range(start, start + 999);
       if (error) throw error;
       (data || []).forEach(r => {
         const ing = r.ingredient_id != null && idx && idx.byId.get(String(r.ingredient_id));
@@ -13859,6 +13860,7 @@ function start() {
 })();
 </script>
 
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
