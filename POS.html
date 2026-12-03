@@ -9863,7 +9863,7 @@ function _xcCalc(rows) {
   const s = (arr, f) => arr.reduce((a, t) => a + f(t), 0);
   const bills = rows.filter(t => !_XC_NON_BILL.includes(t.method));
   const held = t => 0; // riders return the fee to the shop
-  const cash = s(bills.filter(t => t.method === 'cash' || t.method === 'staff'), t => (t.total || 0) - held(t))
+  const cash = s(bills.filter(t => t.method === 'cash'), t => (t.total || 0) - held(t))
              + s(bills.filter(t => t.method === 'split'), t => t.split_cash || 0)
              - s(rows.filter(t => t.method === 'cash-out'), t => Math.abs(t.total || 0))
              - s(bills.filter(t => t.type === 'Delivery' && ['card','bank','jazzcash','staff'].includes(t.method)), t => t.rider_fee || 0);
@@ -10732,6 +10732,7 @@ async function adminTxSave() {
   const updatePayload = {
     total: newTotal,
     method: newMethod,
+    rider_fee: 0,
     items_text: newItemsText,
     items: newItems.some(i => i.price > 0) ? itemsForDB : undefined,
     subtotal: newItems.some(i => i.price > 0) ? newItems.reduce((s,i) => s + (i.price||0)*(i.qty||1), 0) : undefined,
@@ -10787,6 +10788,7 @@ async function adminTxSave() {
 
     closeModal('admin-tx-modal');
     showToast('Transaction updated ✅', 'success');
+    if (document.getElementById('view-crosscheck').classList.contains('active')) loadCrossCheck();
     if (document.getElementById('view-cash').classList.contains('active')) loadCashForRange(document.getElementById('cash-date-from').value, document.getElementById('cash-date-to').value);
 
     if (!_adminTxIsToday) loadHistoryForDate(_adminTxDate);
@@ -13911,6 +13913,7 @@ function start() {
 })();
 </script>
 
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
