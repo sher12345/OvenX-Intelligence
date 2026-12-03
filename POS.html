@@ -9863,7 +9863,7 @@ function _xcCalc(rows) {
   const s = (arr, f) => arr.reduce((a, t) => a + f(t), 0);
   const bills = rows.filter(t => !_XC_NON_BILL.includes(t.method));
   const held = t => 0; // riders return the fee to the shop
-  const cash = s(bills.filter(t => t.method === 'cash'), t => (t.total || 0) - held(t))
+  const cash = s(bills.filter(t => t.method === 'cash' || t.method === 'staff'), t => (t.total || 0) - held(t))
              + s(bills.filter(t => t.method === 'split'), t => t.split_cash || 0)
              - s(rows.filter(t => t.method === 'cash-out'), t => Math.abs(t.total || 0))
              - s(bills.filter(t => t.type === 'Delivery' && ['card','bank','jazzcash','staff'].includes(t.method)), t => t.rider_fee || 0);
