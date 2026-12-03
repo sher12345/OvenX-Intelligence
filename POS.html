@@ -11281,6 +11281,7 @@ function stkGrnAddRow() {
   d.innerHTML = `<select class="stk-gs" onchange="stkGrnPick(this)" style="${_stkInp}">${opts}</select>
     <input class="stk-gq" type="number" step="any" placeholder="Qty" oninput="stkGrnTotal()" style="${_stkInp}">
     <input class="stk-gc" type="number" step="any" placeholder="Cost/unit" oninput="stkGrnTotal()" style="${_stkInp}">
+    <input class="stk-gl" type="number" step="any" placeholder="Line total" oninput="stkGrnLine(this)" style="${_stkInp}color:#27ae60;font-weight:800;text-align:right;">
     <button onclick="this.parentNode.remove();stkGrnTotal()" style="${_stkBtn('rgba(192,57,43,0.15)', '#c0392b')}padding:0;">✕</button>`;
   document.getElementById('stk-g-rows').appendChild(d);
 }
@@ -11292,8 +11293,22 @@ function stkGrnPick(sel) {
 }
 function stkGrnTotal() {
   let t = 0;
-  document.querySelectorAll('#stk-g-rows > div').forEach(r => t += _stkN(r.querySelector('.stk-gq').value) * _stkN(r.querySelector('.stk-gc').value));
+  document.querySelectorAll('#stk-g-rows > div').forEach(r => {
+    const line = _stkN(r.querySelector('.stk-gq').value) * _stkN(r.querySelector('.stk-gc').value);
+    const cell = r.querySelector('.stk-gl');
+    // don't overwrite the box while you are typing in it
+    if (cell && document.activeElement !== cell) cell.value = line ? Math.round(line * 100) / 100 : '';
+    t += line;
+  });
   document.getElementById('stk-g-total').textContent = 'Total: ' + _stkRs(t);
+}
+
+// typing a line total back-calculates cost per unit = total ÷ qty
+function stkGrnLine(el) {
+  const r = el.closest('#stk-g-rows > div');
+  const q = _stkN(r.querySelector('.stk-gq').value);
+  if (q > 0 && el.value !== '') r.querySelector('.stk-gc').value = _stkN(el.value) / q;
+  stkGrnTotal();
 }
 
 async function stkGrnSave() {
@@ -13235,7 +13250,7 @@ window.stkGrnNew = function (editId) {
       <input id="stk-g-date" type="date" value="${g ? E(g.bizday) : _clockDay()}" style="${_stkInp}">
       <input id="stk-g-sup" placeholder="Main supplier" value="${g ? E(g.supplier) : ''}" style="${_stkInp}">
       <input id="stk-g-inv" placeholder="Invoice no (optional)" value="${g ? E(g.invoiceno || '') : ''}" style="${_stkInp}"></div>
-    <div style="display:grid;grid-template-columns:2fr 1.2fr 1fr 1fr 28px;gap:6px;font-size:10px;font-weight:800;color:#555d70;text-transform:uppercase;margin-bottom:4px;"><div>Ingredient</div><div>Supplier</div><div>Qty</div><div>Cost/unit</div><div></div></div>
+    <div style="display:grid;grid-template-columns:2fr 1.2fr 1fr 1fr 1fr 28px;gap:6px;font-size:10px;font-weight:800;color:#555d70;text-transform:uppercase;margin-bottom:4px;"><div>Ingredient</div><div>Supplier</div><div>Qty</div><div>Cost/unit</div><div>Line total</div><div></div></div>
     <div id="stk-g-rows"></div>
     <button onclick="stkGrnAddRow()" style="${_stkBtn('#242830', '#27ae60')}margin-top:6px;">+ Add line</button>
     <div style="margin-top:12px;display:flex;align-items:center;gap:8px;">
@@ -13251,11 +13266,12 @@ window.stkGrnAddRow = function (pre) {
   if (pre && !list.some(i => String(i.id) === String(pre.ingredient_id))) { const x = _stk.ingAll.find(i => String(i.id) === String(pre.ingredient_id)); if (x) list.push(x); }
   const opts = '<option value="">— ingredient —</option>' + list.map(i => `<option value="${E(i.id)}" data-cost="${N(i.costperunit)}">${E(i.name)} (${E(i.unit)})</option>`).join('');
   const d = document.createElement('div');
-  d.style.cssText = 'display:grid;grid-template-columns:2fr 1.2fr 1fr 1fr 28px;gap:6px;margin-bottom:6px;';
+  d.style.cssText = 'display:grid;grid-template-columns:2fr 1.2fr 1fr 1fr 1fr 28px;gap:6px;margin-bottom:6px;';
   d.innerHTML = `<select class="stk-gs" onchange="stkGrnPick(this)" style="${_stkInp}">${opts}</select>
     <input class="stk-gsup" placeholder="Supplier" style="${_stkInp}">
     <input class="stk-gq" type="number" step="any" placeholder="Qty" oninput="stkGrnTotal()" style="${_stkInp}">
     <input class="stk-gc" type="number" step="any" placeholder="Cost/unit" oninput="stkGrnTotal()" style="${_stkInp}">
+    <input class="stk-gl" type="number" step="any" placeholder="Line total" oninput="stkGrnLine(this)" style="${_stkInp}color:#27ae60;font-weight:800;text-align:right;">
     <button onclick="this.parentNode.remove();stkGrnTotal()" style="${_stkBtn('rgba(192,57,43,0.15)', '#c0392b')}padding:0;">✕</button>`;
   if (pre) {
     d.querySelector('.stk-gs').value = pre.ingredient_id; d.querySelector('.stk-gsup').value = pre.itemsupplier || '';
@@ -13899,6 +13915,7 @@ function start() {
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>
 <script>
@@ -14073,7 +14090,7 @@ body.inv-only #astock-body button[onclick^="stkKeepExcel"]{display:none !importa
 
   /* popups fill the screen */
   #stk-modal > div{width:97vw !important;max-width:97vw !important;max-height:95vh !important;padding:14px !important}
-  #stk-g-rows > div{grid-template-columns:2fr 1.2fr 1fr 1fr 44px !important}
+  #stk-g-rows > div{grid-template-columns:2fr 1.2fr 1fr 1fr 1fr 44px !important}
   .ox-ing-search{font-size:16px !important;min-height:42px}
   .ox-ing-option{padding:12px !important;font-size:14px !important}
 }
