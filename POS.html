@@ -12008,33 +12008,37 @@ async function aFetchDeducted(idx) {
   const out = new Map();
   try {
     const fromISO = _dtLocalToISO(document.getElementById('a-date-from').value);
-    const toISO = _dtLocalToISO(document.getElementById('a-date-to').value);
+    const toISO   = _dtLocalToISO(document.getElementById('a-date-to').value);
+    const dFrom = _aBizdayOf(document.getElementById('a-date-from').value);
+    const dTo   = _aBizdayOf(document.getElementById('a-date-to').value);
 
-    // ids of voided bills in this range
-    const voidIds = new Set();
+    // voided / wasted bills in this range (matched by row id AND bill_no)
+    const voidKeys = new Set();
     for (let s = 0; s < 50000; s += 1000) {
-      const { data, error } = await sb.from('shift_transactions').select('id')
+      const { data, error } = await sb.from('shift_transactions').select('id,bill_no')
         .eq('branch', activeBranch).eq('method', 'void')
         .gte('created_at', fromISO).lte('created_at', toISO)
         .order('id').range(s, s + 999);
       if (error) throw error;
-      (data || []).forEach(r => voidIds.add(String(r.id)));
+      (data || []).forEach(r => { voidKeys.add(String(r.id)); if (r.bill_no) voidKeys.add(String(r.bill_no)); });
       if (!data || data.length < 1000) break;
     }
 
     for (let start = 0; start < 200000; start += 1000) {
       const { data, error } = await sb.from('pos_consumption')
-        .select('ingredient_id,itemname,qty,unit,bill_no')
-        .eq('branch', activeBranch).gte('created_at', fromISO).lte('created_at', toISO)
+        .select('ingredient_id,itemname,qty,unit,bill_no,created_at')
+        .eq('branch', activeBranch).gte('bizday', dFrom).lte('bizday', dTo)
         .order('id').range(start, start + 999);
       if (error) throw error;
       (data || []).forEach(r => {
         const ing = r.ingredient_id != null && idx && idx.byId.get(String(r.ingredient_id));
         const canon = ingCanon(ing ? ing.name : r.itemname);
-        const cur = out.get(canon) || { qty: 0, voidQty: 0, unit: r.unit };
+        const cur = out.get(canon) || { qty: 0, voidQty: 0, unit: r.unit, rows: [] };
         const q = Number(r.qty) || 0;
+        const isVoid = !!(r.bill_no && voidKeys.has(String(r.bill_no)));
         cur.qty += q;
-        if (r.bill_no && voidIds.has(String(r.bill_no))) cur.voidQty += q;
+        if (isVoid) cur.voidQty += q;
+        cur.rows.push({ bill_no: r.bill_no, qty: q, at: r.created_at, isVoid });
         out.set(canon, cur);
       });
       if (!data || data.length < 1000) break;
@@ -12066,6 +12070,7 @@ async function aCalcConsumption() {
   rows.forEach(r => { (unitsPerCanon[r.canon] = unitsPerCanon[r.canon] || []).push(r); });
   const soldQty = Object.values(acc.sold).reduce((s, n) => s + n, 0);
 
+  window._aDeducted = deducted;
   const card = r => {
     let ded = '';
     if (deducted) {
@@ -12082,7 +12087,10 @@ async function aCalcConsumption() {
           '<div style="color:#27ae60;">✓ Used (sold bills): ' + _aFmtQty(used, r.unit) + '</div>' +
           (wasted > 0.0001 ? '<div style="color:#e74c3c;">🗑 Wasted / voided: ' + _aFmtQty(wasted, r.unit) + '</div>' : '') +
           (off ? '<div style="color:#e67e22;">⚠ Unexplained: ' + (gap > 0 ? '+' : '−') + _aFmtQty(Math.abs(gap), r.unit) + '</div>' : '') +
+          '<button onclick="aIngDetail(\'' + r.canon + '\')" style="margin-top:6px;padding:4px 10px;border-radius:6px;background:rgba(41,128,185,0.15);border:1px solid rgba(41,128,185,0.4);color:#5dade2;font-family:\'Outfit\',sans-serif;font-size:11px;font-weight:800;cursor:pointer;">🔍 Details</button>' +
           '</div>';
+        window._aCardInfo = window._aCardInfo || {};
+        window._aCardInfo[r.canon] = { name: r.name, unit: r.unit, need: r.qty, taken: total, wasted: wasted };
       }
     }
     const src = Object.entries(r.sources).sort((a, b) => b[1] - a[1]);
@@ -12125,7 +12133,76 @@ async function aCalcConsumption() {
   if (pack.length) html += head('📦 Packaging (Takeaway / Delivery only)') + grid(pack);
   el.innerHTML = html;
 }
+async function aIngDetail(canon) {
+  const info = (window._aCardInfo || {})[canon], d = window._aDeducted && window._aDeducted.get(canon);
+  if (!info || !d) { showToast('Click Calculate first', 'error'); return; }
+  const esc = _xcEsc, fmt = q => _aFmtQty(convertQtyToUnit(q, d.unit, info.unit), info.unit);
+  const fromISO = _dtLocalToISO(document.getElementById('a-date-from').value);
+  const toISO = _dtLocalToISO(document.getElementById('a-date-to').value);
+  const old = document.getElementById('ing-detail-modal'); if (old) old.remove();
+  const m = document.createElement('div');
+  m.id = 'ing-detail-modal';
+  m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:99999;display:flex;align-items:center;justify-content:center;padding:14px;';
+  m.onclick = e => { if (e.target === m) m.remove(); };
+  m.innerHTML = '<div style="background:#1c1f27;color:#f0f0f0;border-radius:14px;width:min(900px,96vw);max-height:90vh;overflow:auto;padding:18px;font-family:\'Outfit\',sans-serif;"><div style="color:#9aa0b0;padding:20px;">Loading…</div></div>';
+  document.body.appendChild(m);
 
+  const rows = d.rows || [];
+  const bills = {};
+  const voidIds = [...new Set(rows.filter(r => r.isVoid).map(r => String(r.bill_no)))];
+  const soldNos = [...new Set(rows.filter(r => !r.isVoid && r.bill_no).map(r => String(r.bill_no)))];
+  try {
+    for (let i = 0; i < voidIds.length; i += 100) {
+      const { data } = await sb.from('shift_transactions')
+        .select('id,bill_no,items_text,method,return_reason,staff,created_at,table_loc,type')
+        .eq('branch', activeBranch).or('id.in.(' + voidIds.slice(i, i + 100).join(',') + '),bill_no.in.(' + voidIds.slice(i, i + 100).join(',') + ')');
+      (data || []).forEach(t => { bills[String(t.id)] = t; bills[String(t.bill_no)] = t; });
+    }
+    for (let i = 0; i < soldNos.length; i += 100) {
+      const { data } = await sb.from('shift_transactions')
+        .select('id,bill_no,items_text,method,staff,created_at,table_loc,type')
+        .eq('branch', activeBranch).in('bill_no', soldNos.slice(i, i + 100))
+        .gte('created_at', fromISO).lte('created_at', toISO);
+      (data || []).forEach(t => { if (!bills['S' + t.bill_no]) bills['S' + t.bill_no] = t; });
+    }
+  } catch (e) { console.warn(e); }
+
+  const tm = v => v ? new Date(v).toLocaleString('en-PK', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }) : '—';
+  const items = t => esc(String((t && t.items_text) || '—').replace(/\s*\[[^\]]*\]/g, '').slice(0, 140));
+  const th = 'text-align:left;padding:7px 8px;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:#555d70;border-bottom:1px solid rgba(255,255,255,.08);';
+  const td = 'padding:7px 8px;font-size:12px;border-bottom:1px solid rgba(255,255,255,.05);vertical-align:top;';
+
+  const wasted = rows.filter(r => r.isVoid);
+  const sold = rows.filter(r => !r.isVoid);
+  const wasteHTML = wasted.length ? '<table style="width:100%;border-collapse:collapse;"><tr>' +
+    ['Time', 'Cashier', 'Table', 'Order items', 'Lost', 'Cashier reason'].map(x => '<th style="' + th + '">' + x + '</th>').join('') + '</tr>' +
+    wasted.map(r => { const t = bills[String(r.bill_no)];
+      return '<tr><td style="' + td + '">' + tm(t ? t.created_at : r.at) + '</td><td style="' + td + '">' + esc(t ? t.staff : '—') + '</td>' +
+        '<td style="' + td + '">' + esc(t ? (t.table_loc || t.type) : '—') + '</td><td style="' + td + 'color:#9aa0b0;">' + items(t) + '</td>' +
+        '<td style="' + td + 'color:#e74c3c;font-weight:800;white-space:nowrap;">' + fmt(r.qty) + '</td>' +
+        '<td style="' + td + 'color:#e67e22;font-weight:700;">' + esc(t && t.return_reason ? t.return_reason : 'No reason found') + '</td></tr>'; }).join('') + '</table>'
+    : '<div style="color:#555d70;font-size:12px;padding:6px 0;">No wasted or voided orders used this ingredient in this range.</div>';
+
+  const soldHTML = sold.length ? '<table style="width:100%;border-collapse:collapse;"><tr>' +
+    ['Time', 'Bill', 'Paid by', 'Order items', 'Used'].map(x => '<th style="' + th + '">' + x + '</th>').join('') + '</tr>' +
+    sold.slice(0, 200).map(r => { const t = bills['S' + r.bill_no];
+      return '<tr><td style="' + td + '">' + tm(r.at) + '</td><td style="' + td + 'color:#e67e22;">' + esc(r.bill_no || '—') + '</td>' +
+        '<td style="' + td + '">' + esc(t ? t.method : '—') + '</td><td style="' + td + 'color:#9aa0b0;">' + items(t) + '</td>' +
+        '<td style="' + td + 'font-weight:700;">' + fmt(r.qty) + '</td></tr>'; }).join('') + '</table>' +
+    (sold.length > 200 ? '<div style="color:#555d70;font-size:11px;padding-top:4px;">Showing first 200 of ' + sold.length + '</div>' : '')
+    : '<div style="color:#555d70;font-size:12px;">None</div>';
+
+  const head = t => '<div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:#9aa0b0;margin:14px 0 6px;">' + t + '</div>';
+  m.firstChild.innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><div style="font-size:18px;font-weight:900;">' + esc(info.name) + '</div>' +
+    '<button onclick="document.getElementById(\'ing-detail-modal\').remove()" style="padding:6px 14px;border-radius:8px;background:#242830;border:none;color:#9aa0b0;font-weight:800;cursor:pointer;">✕ Close</button></div>' +
+    '<div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;font-size:13px;font-weight:700;">' +
+    '<span>Should be used (recipes): <b style="color:#e67e22;">' + _aFmtQty(info.need, info.unit) + '</b></span>' +
+    '<span>Taken from stock: <b>' + _aFmtQty(info.taken, info.unit) + '</b></span>' +
+    '<span style="color:#e74c3c;">Wasted: ' + _aFmtQty(info.wasted, info.unit) + '</span></div>' +
+    head('🗑 Wasted / voided orders (' + wasted.length + ')') + wasteHTML +
+    head('✓ Sold bills (' + sold.length + ')') + soldHTML;
+}
 
 function exportACSV() {
   if(!_aTxData.length){showToast('Load data first','error');return;}
