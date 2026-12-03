@@ -2853,12 +2853,17 @@ async function _runInventoryOp(opType, data) {
     const { data: cur } = await sb.from('pos_ingredients').select('currentstock,unit').eq('id', ingredient_id).single();
     const masterUnit = cur?.unit || fromUnit;
     const useQty = convertQtyToUnit(rawQty, fromUnit, masterUnit);
-    const newStock = Math.max(0, (cur?.currentstock||0) - useQty);
-    await sb.from('pos_ingredients').update({ currentstock: newStock, updatedat: new Date().toISOString() }).eq('id', ingredient_id);
-    await sb.from('pos_consumption').insert([{
+    // record the consumption FIRST; if this bill was already deducted by another till, stop
+    const ins = await sb.from('pos_consumption').insert([{
       id: Date.now()+'-'+Math.random().toString(36).slice(2),
       branch, bizday, ingredient_id, itemname: itemName, qty: useQty, unit: masterUnit, bill_no: billNo || null
     }]);
+    if (ins.error) {
+      if (ins.error.code === '23505') return;   // already deducted elsewhere
+      throw ins.error;
+    }
+    const { data: cur2 } = await sb.from('pos_ingredients').select('currentstock').eq('id', ingredient_id).single();
+    await sb.from('pos_ingredients').update({ currentstock: Math.max(0, (cur2?.currentstock||0) - useQty), updatedat: new Date().toISOString() }).eq('id', ingredient_id);
   } else if (opType === 'restore_bill') {
     const { billNo, branch, bizday } = data;
     let q = sb.from('pos_consumption').select('*').eq('bill_no', billNo).eq('branch', branch);
@@ -5638,7 +5643,7 @@ async function applySplitByItems() {
   var splitTax = Math.round((fullTotals.tax || 0) * foodRatio);
   var splitTotal = Math.max(0, selectedFood + splitSC - splitDisc + splitTax);
   var _splitItemsSaleId = genId();
-  var splitBillNo = currentOrder.kotNo || (await _assignKotNumber());
+  var splitBillNo = await _assignKotNumber({ kotNo: null, table: null, id: null });
   var splitSale = {
     id: _splitItemsSaleId,
     billNo: splitBillNo, table: currentOrder.table, type: currentOrder.type,
@@ -12004,16 +12009,32 @@ async function aFetchDeducted(idx) {
   try {
     const fromISO = _dtLocalToISO(document.getElementById('a-date-from').value);
     const toISO = _dtLocalToISO(document.getElementById('a-date-to').value);
+
+    // ids of voided bills in this range
+    const voidIds = new Set();
+    for (let s = 0; s < 50000; s += 1000) {
+      const { data, error } = await sb.from('shift_transactions').select('id')
+        .eq('branch', activeBranch).eq('method', 'void')
+        .gte('created_at', fromISO).lte('created_at', toISO)
+        .order('id').range(s, s + 999);
+      if (error) throw error;
+      (data || []).forEach(r => voidIds.add(String(r.id)));
+      if (!data || data.length < 1000) break;
+    }
+
     for (let start = 0; start < 200000; start += 1000) {
-      const { data, error } = await sb.from('pos_consumption').select('ingredient_id,itemname,qty,unit')
+      const { data, error } = await sb.from('pos_consumption')
+        .select('ingredient_id,itemname,qty,unit,bill_no')
         .eq('branch', activeBranch).gte('created_at', fromISO).lte('created_at', toISO)
         .order('id').range(start, start + 999);
       if (error) throw error;
       (data || []).forEach(r => {
         const ing = r.ingredient_id != null && idx && idx.byId.get(String(r.ingredient_id));
         const canon = ingCanon(ing ? ing.name : r.itemname);
-        const cur = out.get(canon) || { qty: 0, unit: r.unit };
-        cur.qty += Number(r.qty) || 0;
+        const cur = out.get(canon) || { qty: 0, voidQty: 0, unit: r.unit };
+        const q = Number(r.qty) || 0;
+        cur.qty += q;
+        if (r.bill_no && voidIds.has(String(r.bill_no))) cur.voidQty += q;
         out.set(canon, cur);
       });
       if (!data || data.length < 1000) break;
@@ -12051,9 +12072,17 @@ async function aCalcConsumption() {
       const only = unitsPerCanon[r.canon].length === 1;
       const d = deducted.get(r.canon);
       if (only) {
-        const dq = d ? convertQtyToUnit(d.qty, d.unit, r.unit) : 0;
-        const off = Math.abs(dq - r.qty) > Math.max(0.5, r.qty * 0.02);
-        ded = '<div style="font-size:11px;margin-top:4px;font-weight:700;color:' + (off ? '#e67e22' : '#27ae60') + ';">Taken from stock: ' + _aFmtQty(dq, r.unit) + (off ? ' ⚠' : ' ✓') + '</div>';
+        const total  = d ? convertQtyToUnit(d.qty, d.unit, r.unit) : 0;
+        const wasted = d ? convertQtyToUnit(d.voidQty || 0, d.unit, r.unit) : 0;
+        const used   = total - wasted;
+        const gap    = used - r.qty;
+        const off    = Math.abs(gap) > Math.max(0.5, r.qty * 0.02);
+        ded = '<div style="font-size:11px;margin-top:4px;font-weight:700;line-height:1.6;">' +
+          '<div style="color:#9aa0b0;">Taken from stock: ' + _aFmtQty(total, r.unit) + '</div>' +
+          '<div style="color:#27ae60;">✓ Used (sold bills): ' + _aFmtQty(used, r.unit) + '</div>' +
+          (wasted > 0.0001 ? '<div style="color:#e74c3c;">🗑 Wasted / voided: ' + _aFmtQty(wasted, r.unit) + '</div>' : '') +
+          (off ? '<div style="color:#e67e22;">⚠ Unexplained: ' + (gap > 0 ? '+' : '−') + _aFmtQty(Math.abs(gap), r.unit) + '</div>' : '') +
+          '</div>';
       }
     }
     const src = Object.entries(r.sources).sort((a, b) => b[1] - a[1]);
@@ -12610,6 +12639,11 @@ async function _wasteHold(mode){
       if(wr&&wr.error){ showToast('⚠️ Could not save waste — check internet. Nothing changed.','error'); return; }
       completedOrders.push({ id, billNo:'VOID', table:tbl, type:order.type, items:[], itemsText:foodText,
         total:-plan.foodValue, method:'void', time:new Date(), staff:currentStaff, branch:activeBranch, returnReason:'WASTE: '+reason });
+      // made food thrown away: the ingredients are gone, so deduct them (drinks are excluded, they return to stock)
+      deductInventoryForSale({
+        billNo: id, type: order.type,
+        items: idxs.map(i => order.items[i]).filter(it => it && !it.returned && !_isBevName(it.name))
+      });
     }
   }
 
@@ -12717,6 +12751,8 @@ async function wasteHeld(id){
     await sbWrite('held_items','update',{status:'held'},{eq:[['id',id]]});
     showToast('⚠️ Could not save waste — item put back on hold','error'); renderHeldView(); return;
   }
+    deductInventoryForSale({ billNo: rowId, type: r.from_type || 'Dine-In',
+    items: [{ name: String(r.item_name).replace(/\s*\(food only\)\s*$/, ''), qty: r.qty, note: r.note || '' }] });
   completedOrders.push({ id:rowId, billNo:'VOID', table:r.from_table, type:r.from_type, items:[], itemsText:r.qty+'x '+r.item_name,
     total:-val, method:'void', time:new Date(), staff:currentStaff, branch:activeBranch, returnReason:'WASTE (held item): '+reason.trim() });
   showToast('Held item wasted','error'); renderHeldView();
@@ -13913,6 +13949,7 @@ function start() {
 })();
 </script>
 
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
