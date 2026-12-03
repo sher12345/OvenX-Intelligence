@@ -8032,7 +8032,12 @@ async function exportClosingStatement() {
     const k = d.session_id || d.id, endMs = _sessEnd[k];
     let startMs = _bizStartMs(d.shift_end);
     _ends.forEach(([k2, t2]) => { if (k2 !== k && t2 < endMs && t2 > startMs) startMs = t2; });
-    const p = _xcCalc(txs.filter(t => { const ms = new Date(t.created_at).getTime(); return ms >= startMs && ms <= endMs; }));
+    // Last shift of the range: also count expenses entered after logout (same rule as Cross-Check)
+    const _isLast = !_ends.some(([k2, t2]) => t2 > endMs);
+    const p = _xcCalc(txs.filter(t => {
+      const ms = new Date(t.created_at).getTime();
+      return (ms >= startMs && ms <= endMs) || (_isLast && ms > endMs && t.method === 'expense');
+    }));
     const net = p.cash - p.exp;
     return {
       staff: d.staff, startMs, endMs, attempts: (sessions[k] || []).length,
@@ -8165,7 +8170,10 @@ async function exportClosingStatement() {
   section(1, 'Cash Reconciliation', C.orange);
   line(1, 'Service Charge today (pay out as expense)', '', sum(bills, t => t.sc), { color: C.orange });
   line(1, 'Cash Tax today (pay out as expense)', '', tp.cash, { color: C.orange });
-  line(1, 'CASH IN HAND', '', cashInHand, { fill: grad('FF8A4B12', 'FF5B2D7A'), bold: true, size: 14, h: 32, color: 'FFFFFFFF' });
+  const shiftPosCash = sum(shiftRows, s => s.pos.cash);
+  line(1, 'POS CASH (sum of shifts, after expenses)', '', shiftRows.length ? shiftPosCash : cashInHand,
+    { fill: grad('FF8A4B12', 'FF5B2D7A'), bold: true, size: 14, h: 32, color: 'FFFFFFFF' });
+  line(1, 'Whole-day drawer incl. opening (for reference)', '', cashInHand, { color: C.mute });
   line(1, 'SUBMITTED CASH', hasDecl ? finals.length : '', hasDecl ? submitted : '—', { fill: grad('FF1D5FA8', 'FF3B3FA8'), bold: true, size: 14, h: 32, color: 'FFFFFFFF' });
   const ok = hasDecl && difference === 0;
   line(1, 'DIFFERENCE', '', hasDecl ? difference : '—',
@@ -9862,16 +9870,20 @@ async function _xcFetchAll(fromISO, toISO, staff) {
 function _xcCalc(rows) {
   const s = (arr, f) => arr.reduce((a, t) => a + f(t), 0);
   const bills = rows.filter(t => !_XC_NON_BILL.includes(t.method));
-  const held = t => 0; // riders return the fee to the shop
-  const cash = s(bills.filter(t => t.method === 'cash' || t.method === 'staff'), t => (t.total || 0) - held(t))
-             + s(bills.filter(t => t.method === 'split'), t => t.split_cash || 0)
-             - s(rows.filter(t => t.method === 'cash-out'), t => Math.abs(t.total || 0))
-             - s(bills.filter(t => t.type === 'Delivery' && ['card','bank','jazzcash','staff'].includes(t.method)), t => t.rider_fee || 0);
+  const parts = {
+    cashBills:   s(bills.filter(t => t.method === 'cash'),  t => t.total || 0),
+    staffMeals:  s(bills.filter(t => t.method === 'staff'), t => t.total || 0),
+    splitCash:   s(bills.filter(t => t.method === 'split'), t => t.split_cash || 0),
+    cashOut:     s(rows.filter(t => t.method === 'cash-out'), t => Math.abs(t.total || 0)),
+    riderDrawer: s(bills.filter(t => t.type === 'Delivery' && ['card','bank','jazzcash','staff'].includes(t.method)), t => t.rider_fee || 0),
+    cashIn:      s(rows.filter(t => t.method === 'cash-in'), t => t.total || 0)   // shown only, NOT added (same as before)
+  };
+  const cash = parts.cashBills + parts.staffMeals + parts.splitCash - parts.cashOut - parts.riderDrawer;
   const online = s(bills.filter(t => ['jazzcash','card','bank','foodpanda'].includes(t.method)), t => t.total || 0)
                + s(bills.filter(t => t.method === 'split'), t => t.split_card || 0);
   const expRows = rows.filter(t => t.method === 'expense' && !/^\s*\[FINANCE\]/i.test(t.items_text || ''));
   const exp = s(expRows, t => Math.abs(t.total || 0));
-  return { cash, online, exp, expRows };
+  return { cash, online, exp, expRows, parts };
 }
 
 async function loadCrossCheck() {
@@ -9923,6 +9935,7 @@ async function loadCrossCheck() {
         _winRows.push(..._late.filter(t => t.method === 'expense'));
       }
       d._pos = _xcCalc(_winRows);
+      d._winRows = _winRows;
     }));
   } catch (e) {
     content.innerHTML = '<div style="text-align:center;padding:36px;color:var(--red);">Could not load: ' + _xcEsc(e.message) + '</div>';
@@ -9937,7 +9950,46 @@ async function loadCrossCheck() {
   sel.value = names.includes(prev) ? prev : '';
   renderCrossCheck();
 }
+function _xcBreakdownHTML(d) {
+  const R = v => 'Rs ' + Math.round(v || 0).toLocaleString('en-PK');
+  const p = (d._pos && d._pos.parts) || {};
+  const ln = (l, v, c) => `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px;"><span>${l}</span><b style="color:${c||'var(--text)'}">${R(v)}</b></div>`;
+  const staffs = [...new Set((d._winRows || []).map(t => t.staff).filter(Boolean))];
+  const byStaff = staffs.map(n => {
+    const c = _xcCalc(d._winRows.filter(t => t.staff === n));
+    return ln('👤 ' + _xcEsc(n) + ' (cash − expenses)', c.cash - c.exp, n === d.staff ? '' : 'var(--orange)');
+  }).join('');
+  return `<details style="padding:10px 16px;"><summary style="cursor:pointer;font-size:12px;font-weight:800;color:var(--orange);">🔎 How POS cash was calculated</summary>
+    <div style="margin-top:8px;max-width:460px;">
+      ${ln('+ Cash bills', p.cashBills)}${ln('+ Staff meals (counted as cash)', p.staffMeals, 'var(--gold)')}${ln('+ Split bills, cash part', p.splitCash)}
+      ${ln('− Cash outs', p.cashOut, 'var(--red)')}${ln('− Rider fee from drawer (card/bank/jazz delivery)', p.riderDrawer, 'var(--red)')}
+      ${ln('− Till expenses', d._pos.exp, 'var(--red)')}
+      <div style="border-top:1px solid var(--border);margin:4px 0;"></div>
+      ${ln('= POS cash', d._pos.cash - d._pos.exp, 'var(--green)')}
+      ${ln('ℹ Cash-ins in this window (NOT counted)', p.cashIn, 'var(--text3)')}
+      <div style="font-size:11px;color:var(--text3);margin:8px 0 2px;">Cash by person inside this window — an orange name is someone other than the cashier:</div>${byStaff}
+    </div></details>`;
+}
 
+function _xcOutsideHTML() {
+  const R = v => 'Rs ' + Math.round(v || 0).toLocaleString('en-PK');
+  const wins = _xcDecls.map(d => [new Date(d._winStart).getTime(), new Date(d.shift_end).getTime()]);
+  if (!wins.length) return '';
+  const lastEnd = Math.max(...wins.map(w => w[1]));
+  const out = _xcRows.map(t => {
+    const ms = new Date(t.created_at).getTime();
+    if (wins.some(w => ms >= w[0] && ms <= w[1])) return null;
+    if (t.method === 'expense' && ms > lastEnd) return null;      // already counted in last shift
+    const c = _xcCalc([t]); const net = c.cash - c.exp;
+    return (net !== 0 || t.method === 'cash-in') ? { t, net } : null;
+  }).filter(Boolean);
+  const total = out.reduce((s, x) => s + x.net, 0);
+  return `<div class="cb-section" style="margin-bottom:12px;">
+    <div class="cb-head">⏱ Cash movement OUTSIDE every cashier's shift window — ${R(total)}</div>
+    <table class="transactions-table"><thead><tr><th>Time</th><th>Staff</th><th>Bill</th><th>Method</th><th style="text-align:right;">Cash effect</th></tr></thead><tbody>
+    ${out.map(x => `<tr><td>${new Date(x.t.created_at).toLocaleString('en-PK')}</td><td>${_xcEsc(x.t.staff||'—')}</td><td>${_xcEsc(x.t.bill_no||'')}</td><td>${_xcEsc(x.t.method)}</td><td style="text-align:right;font-weight:700;">${R(x.net)}</td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--text3);">Nothing outside the shift windows ✓</td></tr>'}
+    </tbody></table></div>`;
+}
 function renderCrossCheck() {
   const content = document.getElementById('xc-content');
   const staff = document.getElementById('xc-staff').value;
@@ -9950,7 +10002,11 @@ function renderCrossCheck() {
   const bills = rows.filter(t => !_XC_NON_BILL.includes(t.method));
   const net = sum(bills, t => t.total || 0);
   const calc = _xcCalc(rows);
-  const mapped = rows.map(t => ({ itemsText: t.items_text, total: t.total, method: t.method, splitCash: t.split_cash || 0, type: t.type, deliveryCharge: t.delivery_charge || 0, kitchenOrderId: t.kitchen_order_id }));
+  const mapped = rows.map(t => ({ itemsText: t.items_text, total: t.total, method: t.method,
+  splitCash: t.split_cash || 0, type: t.type,
+  deliveryCharge: t.delivery_charge || 0,
+  riderFee: t.rider_fee || 0, _feeStripped: !!t._feeStripped,
+  kitchenOrderId: t.kitchen_order_id }));
   const expected = staff ? null : computeCashInHand(mapped, _xcOpening);
 
   const diffCell = (say, pos) => {
@@ -9994,6 +10050,7 @@ function renderCrossCheck() {
         <span style="background:${chip[1]};color:#fff;font-size:10px;font-weight:800;padding:2px 8px;border-radius:20px;">${chip[0]}</span>
       </div>
       <table class="transactions-table"><thead><tr><th></th><th>Item</th><th style="text-align:right;">Cashier says</th><th style="text-align:right;">POS actual</th><th>Difference</th></tr></thead><tbody>${body}</tbody></table>
+      ${_xcBreakdownHTML(last)}
     </div>`;
   }).join('');
 
@@ -10064,6 +10121,7 @@ const missing = [...new Set(rows.map(t => t.staff).filter(Boolean))].filter(n =>
     <div style="font-size:12px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:var(--text3);margin:6px 0 8px;">Cashier's report vs POS — matched per person and shift</div>
     ${sessHtml || '<div style="padding:24px;text-align:center;color:var(--text3);font-size:13px;">No end-of-shift reports in this range yet.</div>'}
     ${totalsHtml}
+    ${_xcOutsideHTML()}
 
     ${listTable('🧾 Expenses', by('expense'))}
     ${listTable('− Cash Outs', by('cash-out'))}
