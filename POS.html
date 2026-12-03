@@ -14967,3 +14967,47 @@ window.stkRecipePOS = async function (fromISO, toISO) {
   fpRender();
 })();
 </script>
+<style id="grn-modal-fit">
+/* modal never wider than the screen, no sideways scroll */
+#stk-modal > div{
+  width:min(900px,96vw) !important;
+  max-width:96vw !important;
+  box-sizing:border-box;
+  overflow-x:hidden !important;
+}
+
+/* header row + every GRN line share the exact same columns */
+#stk-modal div[style*="2fr 1.2fr 1fr 1fr 1fr"],
+#stk-g-rows > div{
+  display:grid !important;
+  grid-template-columns:
+    minmax(0,2.2fr)   /* ingredient */
+    minmax(0,1.3fr)   /* supplier   */
+    minmax(0,.9fr)    /* qty        */
+    minmax(0,1fr)     /* cost/unit  */
+    minmax(0,1.1fr)   /* line total */
+    40px !important;  /* delete     */
+  gap:6px !important;
+  width:100%;
+  box-sizing:border-box;
+}
+
+/* every cell may shrink, and fills its column */
+#stk-g-rows > div > *{
+  min-width:0 !important;
+  width:100% !important;
+  box-sizing:border-box;
+}
+#stk-g-rows .stk-gs,
+#stk-g-rows .ox-ing-search{ width:100% !important; }
+
+/* delete button stays a square */
+#stk-g-rows > div > button{ padding:0 !important; }
+
+/* small screens: let the lines scroll as one block instead of crushing */
+@media (max-width:700px){
+  #stk-g-rows{ overflow-x:auto; }
+  #stk-g-rows > div,
+  #stk-modal div[style*="2fr 1.2fr 1fr 1fr 1fr"]{ min-width:620px; }
+}
+</style>
