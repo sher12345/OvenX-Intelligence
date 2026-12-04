@@ -2849,14 +2849,14 @@ async function sbInventoryOp(opType, data) {
 
 async function _runInventoryOp(opType, data) {
   if (opType === 'deduct') {
-    const { ingredient_id, rawQty, fromUnit, itemName, branch, bizday, billNo } = data;
+    const { ingredient_id, rawQty, fromUnit, itemName, branch, bizday, billNo, saleId } = data;
     const { data: cur } = await sb.from('pos_ingredients').select('currentstock,unit').eq('id', ingredient_id).single();
     const masterUnit = cur?.unit || fromUnit;
     const useQty = convertQtyToUnit(rawQty, fromUnit, masterUnit);
     // record the consumption FIRST; if this bill was already deducted by another till, stop
     const ins = await sb.from('pos_consumption').insert([{
-      id: Date.now()+'-'+Math.random().toString(36).slice(2),
-      branch, bizday, ingredient_id, itemname: itemName, qty: useQty, unit: masterUnit, bill_no: billNo || null
+id: Date.now()+'-'+Math.random().toString(36).slice(2),
+branch, bizday, ingredient_id, itemname: itemName, qty: useQty, unit: masterUnit, bill_no: billNo || null, sale_id: saleId || null
     }]);
     if (ins.error) {
       if (ins.error.code === '23505') return;   // already deducted elsewhere
@@ -2864,36 +2864,55 @@ async function _runInventoryOp(opType, data) {
     }
     const { data: cur2 } = await sb.from('pos_ingredients').select('currentstock').eq('id', ingredient_id).single();
     await sb.from('pos_ingredients').update({ currentstock: Math.max(0, (cur2?.currentstock||0) - useQty), updatedat: new Date().toISOString() }).eq('id', ingredient_id);
-  } else if (opType === 'restore_bill') {
-    const { billNo, branch, bizday } = data;
-    let q = sb.from('pos_consumption').select('*').eq('bill_no', billNo).eq('branch', branch);
-    if (bizday) q = q.eq('bizday', bizday);
+} else if (opType === 'restore_bill') {
+    const { billNo, branch, bizday, saleId } = data;
+
+    let q = sb.from('pos_consumption')
+      .select('*')
+      .eq('branch', branch);
+
+    q = saleId
+      ? q.eq('sale_id', saleId)
+      : q.eq('bill_no', billNo).is('sale_id', null);
+
+    if (!saleId && bizday) {
+      q = q.eq('bizday', bizday);
+    }
+
     const { data: rows } = await q;
+
     if (!rows || !rows.length) return;
+
     for (const row of rows) {
-      const { data: cur } = await sb.from('pos_ingredients').select('currentstock').eq('id', row.ingredient_id).single();
-      const newStock = (cur?.currentstock || 0) + (row.qty || 0);
-      await sb.from('pos_ingredients').update({ currentstock: newStock, updatedat: new Date().toISOString() }).eq('id', row.ingredient_id);
+      const { data: cur } = await sb.from('pos_ingredients')
+        .select('currentstock')
+        .eq('id', row.ingredient_id)
+        .single();
+
+      await sb.from('pos_ingredients')
+        .update({
+          currentstock: (cur?.currentstock || 0) + (row.qty || 0),
+          updatedat: new Date().toISOString()
+        })
+        .eq('id', row.ingredient_id);
     }
-    await sb.from('pos_consumption').delete().eq('bill_no', billNo).eq('branch', branch);
+
+    await sb.from('pos_consumption')
+      .delete()
+      .in('id', rows.map(r => r.id));
+
   } else if (opType === 'restore_day') {
-    const { branch, bizday } = data;
-    const { data: rows } = await sb.from('pos_consumption').select('*').eq('branch', branch).eq('bizday', bizday);
-    if (!rows || !rows.length) return;
-    const agg = {};
-    rows.forEach(r => { agg[r.ingredient_id] = (agg[r.ingredient_id]||0) + (r.qty||0); });
-    for (const ingId in agg) {
-      const { data: cur } = await sb.from('pos_ingredients').select('currentstock').eq('id', ingId).single();
-      const newStock = (cur?.currentstock || 0) + agg[ingId];
-      await sb.from('pos_ingredients').update({ currentstock: newStock, updatedat: new Date().toISOString() }).eq('id', ingId);
-    }
-    await sb.from('pos_consumption').delete().eq('branch', branch).eq('bizday', bizday);
   }
 }
 
-async function restoreInventoryForBill(billNo, branch, bizday) {
-  if (!billNo) return;
-  await sbInventoryOp('restore_bill', { billNo, branch, bizday: bizday || null });
+async function restoreInventoryForBill(billNo, branch, bizday, saleId) {
+  if (!billNo && !saleId) return;
+  await sbInventoryOp('restore_bill', {
+    billNo,
+    branch,
+    bizday: bizday || null,
+    saleId: saleId || null
+  });
 }
 
 async function restoreInventoryForDay(branch, bizday) {
@@ -3153,7 +3172,12 @@ async function settleDeliveryToCash(n) {
   };
   const res = await sbWrite('shift_transactions', 'insert', [row]);
   if (res && res.error && !res.isDupe) { showToast('Could not save delivery to Cash tab', 'error'); return; }
-  deductInventoryForSale({ billNo: row.bill_no, type: 'Delivery', items: parseItemsTextToItems(n.items) }, null, { dedupeBill: true });
+  deductInventoryForSale({
+  id: n.id,
+  billNo: row.bill_no,
+  type: 'Delivery',
+  items: parseItemsTextToItems(n.items)
+}, null, { dedupeBill: true });
   const i = completedOrders.findIndex(o => o.id === n.id);
   if (i > -1) {
     completedOrders[i].method = method;
@@ -5342,7 +5366,12 @@ async function voidCurrentOrder() {
     cashReceived: 0, splitCash: 0, splitCard: 0, returnReason: reason
   });
   // Voided AFTER prep = ingredients were used and wasted — deduct from stock.
-  deductInventoryForSale({ billNo: _voidId, items: currentOrder.items, type: currentOrder.type });
+  deductInventoryForSale({
+  id: _voidId,
+  billNo: _voidId,
+  items: currentOrder.items,
+  type: currentOrder.type
+});
 
   if (tableToDelete) delete tableOrders[tableToDelete];
   if (tableToDelete) await _saveActiveTable(tableToDelete, null);
@@ -5881,12 +5910,13 @@ async function applySplitByAmount() {
       setTimeout(() => printReceipt(sale), i * 800);
     });
 
-    // Deduct original order inventory once, not once per share.
-    deductInventoryForSale({
-      billNo: order.kotNo || null,
-      items: order.items,
-      type: order.type
-    });
+// Deduct original order inventory once, not once per share.
+deductInventoryForSale({
+  id: saleRows[0].id,
+  billNo: order.kotNo || null,
+  items: order.items,
+  type: order.type
+});
 
     // Clear original table only after successful payment saving.
     let clearOk = true;
@@ -6928,7 +6958,12 @@ async function updateDeliveryStatus(orderId, status, knownOrder) {
 
         completedOrders.push(sale);
         // Delivery sales are saved from the kitchen order TEXT (items: []), so they never deducted stock.
-        deductInventoryForSale({ billNo: 'DLV-' + String(orderId).slice(0, 8).toUpperCase(), type: 'Delivery', items: parseItemsTextToItems(ko.items) }, null, { dedupeBill: true });
+        deductInventoryForSale({
+  id: orderId,
+  billNo: 'DLV-' + String(orderId).slice(0, 8).toUpperCase(),
+  type: 'Delivery',
+  items: parseItemsTextToItems(ko.items)
+}, null, { dedupeBill: true });
         cashInHand = computeCashInHand(completedOrders, openingBalance);
         document.getElementById('bar-cash').textContent = 'Rs ' + cashInHand;
         saveTodaySales();
@@ -10678,7 +10713,12 @@ async function adminTxDelete() {
   if (!confirm(`Delete bill #${_adminTxCurrent.billNo}?\n\nThis removes it from DB and recalculates all totals.`)) return;
 
   try {
-    await restoreInventoryForBill(_adminTxCurrent.billNo, _adminTxBranch, _adminTxDate);
+    await restoreInventoryForBill(
+  _adminTxCurrent.billNo,
+  _adminTxBranch,
+  _adminTxDate,
+  _adminTxCurrent._dbId
+);
 
     // Delete ONLY the exact row. We use the _dbId (the actual UUID) 
     // to guarantee we delete the right row, ignoring the date mismatch.
@@ -10747,7 +10787,12 @@ async function adminTxSave() {
   Object.keys(updatePayload).forEach(k => updatePayload[k] === undefined && delete updatePayload[k]);
 
   try {
-    await restoreInventoryForBill(_adminTxCurrent.billNo, _adminTxBranch, _adminTxDate);
+    await restoreInventoryForBill(
+  _adminTxCurrent.billNo,
+  _adminTxBranch,
+  _adminTxDate,
+  _adminTxCurrent._dbId
+);
 
     let updQuery = sb.from('shift_transactions').update(updatePayload);
     if (_adminTxCurrent._dbId) {
@@ -10764,7 +10809,12 @@ async function adminTxSave() {
 
     const _reItems = parseItemsTextToItems(newItemsText);
     if (_reItems.length) {
-      await deductInventoryForSale({ billNo: _adminTxCurrent.billNo, items: _reItems, type: _adminTxCurrent.type }, _adminTxDate);
+      await deductInventoryForSale({
+  id: _adminTxCurrent._dbId,
+  billNo: _adminTxCurrent.billNo,
+  items: _reItems,
+  type: _adminTxCurrent.type
+}, _adminTxDate);
     }
       
 
@@ -12717,10 +12767,12 @@ async function _wasteHold(mode){
       completedOrders.push({ id, billNo:'VOID', table:tbl, type:order.type, items:[], itemsText:foodText,
         total:-plan.foodValue, method:'void', time:new Date(), staff:currentStaff, branch:activeBranch, returnReason:'WASTE: '+reason });
       // made food thrown away: the ingredients are gone, so deduct them (drinks are excluded, they return to stock)
-      deductInventoryForSale({
-        billNo: id, type: order.type,
-        items: idxs.map(i => order.items[i]).filter(it => it && !it.returned && !_isBevName(it.name))
-      });
+    deductInventoryForSale({
+  id: id,
+  billNo: id,
+  type: order.type,
+  items: idxs.map(i => order.items[i]).filter(it => it && !it.returned && !_isBevName(it.name))
+});
     }
   }
 
@@ -12828,8 +12880,16 @@ async function wasteHeld(id){
     await sbWrite('held_items','update',{status:'held'},{eq:[['id',id]]});
     showToast('⚠️ Could not save waste — item put back on hold','error'); renderHeldView(); return;
   }
-    deductInventoryForSale({ billNo: rowId, type: r.from_type || 'Dine-In',
-    items: [{ name: String(r.item_name).replace(/\s*\(food only\)\s*$/, ''), qty: r.qty, note: r.note || '' }] });
+    deductInventoryForSale({
+  id: rowId,
+  billNo: rowId,
+  type: r.from_type || 'Dine-In',
+  items: [{
+    name: String(r.item_name).replace(/\s*\(food only\)\s*$/, ''),
+    qty: r.qty,
+    note: r.note || ''
+  }]
+});
   completedOrders.push({ id:rowId, billNo:'VOID', table:r.from_table, type:r.from_type, items:[], itemsText:r.qty+'x '+r.item_name,
     total:-val, method:'void', time:new Date(), staff:currentStaff, branch:activeBranch, returnReason:'WASTE (held item): '+reason.trim() });
   showToast('Held item wasted','error'); renderHeldView();
