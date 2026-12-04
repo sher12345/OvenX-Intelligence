@@ -12027,7 +12027,7 @@ async function aFetchDeducted(idx) {
     for (let start = 0; start < 200000; start += 1000) {
       const { data, error } = await sb.from('pos_consumption')
         .select('ingredient_id,itemname,qty,unit,bill_no,created_at')
-        .eq('branch', activeBranch).gte('bizday', dFrom).lte('bizday', dTo)
+        .eq('branch', activeBranch).gte('created_at', fromISO).lte('created_at', toISO)
         .order('id').range(start, start + 999);
       if (error) throw error;
       (data || []).forEach(r => {
@@ -13489,7 +13489,12 @@ window.stkMonExport = async function () {
 function prevClosingDay(day) { const p = _stk.closing.filter(c => c.bizday < day).sort((a, b) => b.bizday.localeCompare(a.bizday))[0]; return p ? p.bizday : ''; }
 // all GRN since the previous closing — so skipped days are not lost
 function grnFor(id, day) { const pd = prevClosingDay(day); return _stk.grnItems.filter(i => String(i.ingredient_id) === String(id) && i.bizday > pd && i.bizday <= day).reduce((s, i) => s + N(i.qty), 0); }
-function winStart(day) { const p = _stk.closing.filter(c => c.bizday < day && c.cutoff_at).sort((a, b) => new Date(b.cutoff_at) - new Date(a.cutoff_at))[0]; return p ? PK(p.cutoff_at) : day + 'T10:00'; }
+function winStart(day) {
+  const p = _stk.closing.filter(c => c.bizday < day && c.cutoff_at).sort((a, b) => new Date(b.cutoff_at) - new Date(a.cutoff_at))[0];
+  if (p) return PK(p.cutoff_at);
+  const prev = new Date(new Date(day + 'T00:00:00Z').getTime() - 86400000).toISOString().slice(0, 10);
+  return prev + 'T10:00';   // stored date is the day AFTER you open, so start at 10:00 the day before
+}
 
 function closeHTML() {
   const day = _stk.day || stkDefaultCountDay(), ex = _stk.closing.find(c => c.bizday === day);
