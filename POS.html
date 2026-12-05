@@ -13571,7 +13571,8 @@ function closeHTML() {
     <label style="font-size:11px;color:#9aa0b0;">Shift start <input type="datetime-local" id="stk-c-ws" value="${ws}" onchange="stkCloseLoadPOS()" style="${_stkInp}"></label>
     <label style="font-size:11px;color:#9aa0b0;">Shift end <input type="datetime-local" id="stk-c-we" value="${we}" onchange="stkCloseLoadPOS()" style="${_stkInp}"></label>
     ${ex ? '<span style="color:#5dade2;font-size:12px;font-weight:700;">✏️ Editing today\'s saved count — GRN is live, saving updates it</span>' : ''}
-    <button onclick="stkCloseSave()" style="${_stkBtn('#27ae60')}margin-left:auto;">💾 Save Count</button></div>
+    <button onclick="stkCloseExport()" style="${_stkBtn('#2980b9')}margin-left:auto;">📊 Export Excel</button>
+    <button onclick="stkCloseSave()" style="${_stkBtn('#27ae60')}">💾 Save Count</button></div>
   <p style="color:#555d70;font-size:12px;margin:0 0 10px;">POS usage is matched by time between shift start and end (works past midnight and over skipped days). Kitchen used = Available − Physical. Difference = Kitchen used − POS used: <b style="color:#c0392b;">red +</b> = more left the shelf than was sold (waste/leak), <b style="color:#2980b9;">blue −</b> = sold more than stock moved. Leave Physical blank to skip an item. Saving sets live stock to your count minus anything sold since shift end.</p>`;
   h += '<div style="' + _stkCard + 'padding:0;overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><tr>' +
     ['Ingredient', 'Unit', 'Opening', 'GRN +', 'Available', 'POS used', 'Physical', 'Kitchen used', 'Difference', 'Diff cost'].map(x => `<th style="${_stkTh}">${x}</th>`).join('') + '</tr>';
@@ -14096,6 +14097,7 @@ function start() {
 })();
 </script>
 
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
@@ -15382,6 +15384,223 @@ window.stkRepRecalcPOS = async function (cid) {
     b.style.cssText = _stkBtn('#8e44ad') + 'margin:0 8px 8px 0;';
     b.onclick = () => stkFixClosingWindow(_stk.repId);
     tbl.closest('div').before(b);
+  };
+})();
+</script>
+<script id="night-count-excel-export">
+/* OvenX — Night Count → Excel (dark design, same layout as the screen) */
+(function () {
+  'use strict';
+
+  const N = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
+  const r3 = v => Math.round(v * 1000) / 1000;
+
+  // number formats: whole numbers show no decimals, others show up to 3
+  const fmt = (v, plus) => {
+    const whole = Number.isInteger(v);
+    if (plus === 'sign') return whole ? '"+"#,##0;-#,##0;0' : '"+"#,##0.0##;-#,##0.0##;0';
+    if (plus === 'plus') return whole ? '"+"#,##0' : '"+"#,##0.0##';
+    return whole ? '#,##0' : '#,##0.0##';
+  };
+  const RS = '"Rs "#,##0;-"Rs "#,##0;"Rs "0';
+
+  const C = {
+    bg: 'FF111318', surf: 'FF1C1F27', head: 'FF242830', line: 'FF2B303B',
+    text: 'FFF0F0F0', mute: 'FF9AA0B0', dim: 'FF8A93A6',
+    green: 'FF2ECC71', blue: 'FF5DADE2', red: 'FFFF6B6B', orange: 'FFE67E22',
+    inBg: 'FF242830', inEdge: 'FF3A4150',
+    gBg: 'FF16352A', rBg: 'FF3D1D20', bBg: 'FF14283D'
+  };
+  const solid = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+  const FONT = 'Segoe UI';
+
+  // rows = [{name, unit, opening, grn, avail, pos, phys|null, kit|null, diff|null, cost|null}]
+  function build(rows, meta) {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Night Count', { views: [{ showGridLines: false, state: 'frozen', ySplit: 6 }] });
+    ws.columns = [
+      { width: 2 }, { width: 32 }, { width: 8 }, { width: 13 }, { width: 12 }, { width: 13 },
+      { width: 12 }, { width: 13 }, { width: 14 }, { width: 14 }, { width: 15 }, { width: 2 }
+    ];
+    const first = 7, last = 6 + rows.length, totalRow = last + 1;
+
+    // dark background everywhere
+    for (let r = 1; r <= totalRow + 30; r++)
+      for (let c = 1; c <= 12; c++) ws.getCell(r, c).fill = solid(C.bg);
+
+    const merge = (r, c1, c2) => { ws.mergeCells(r, c1, r, c2); return ws.getCell(r, c1); };
+
+    // title
+    ws.getRow(2).height = 36;
+    const t = merge(2, 2, 11);
+    t.value = { richText: [
+      { text: 'OVEN ', font: { name: FONT, bold: true, size: 20, color: { argb: 'FFFFFFFF' } } },
+      { text: 'X', font: { name: FONT, bold: true, size: 20, color: { argb: C.orange } } },
+      { text: '   ' + meta.branch + '   ·   NIGHT COUNT', font: { name: FONT, bold: true, size: 13, color: { argb: C.mute } } }
+    ] };
+    t.fill = solid(C.surf);
+    t.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+
+    // info line
+    ws.getRow(3).height = 22;
+    const inf = merge(3, 2, 11);
+    inf.value = 'Business day ' + meta.day + '    |    Shift ' + meta.from + '  →  ' + meta.to +
+                '    |    Exported by ' + meta.by + ' on ' + meta.at;
+    inf.font = { name: FONT, size: 10, color: { argb: C.mute } };
+    inf.fill = solid(C.surf);
+    inf.alignment = { vertical: 'middle', indent: 1 };
+
+    // summary cards
+    const counted = rows.filter(r => r.phys !== null);
+    const totalCost = counted.reduce((s, r) => s + r.cost, 0);
+    const withDiff = counted.filter(r => Math.abs(r.diff) > 0.0005).length;
+    ws.getRow(4).height = 40;
+    const card = (c1, c2, label, value, color) => {
+      const cell = merge(4, c1, c2);
+      cell.value = { richText: [
+        { text: label + '\n', font: { name: FONT, bold: true, size: 9, color: { argb: C.dim } } },
+        { text: value, font: { name: FONT, bold: true, size: 16, color: { argb: color } } }
+      ] };
+      cell.fill = solid(C.surf);
+      cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true, indent: 1 };
+      cell.border = { left: { style: 'thick', color: { argb: color } } };
+    };
+    card(2, 3, 'ITEMS COUNTED', counted.length + ' of ' + rows.length, C.blue);
+    card(4, 7, 'KITCHEN vs POS COST', 'Rs ' + Math.round(totalCost).toLocaleString('en-PK'),
+         totalCost > 0.5 ? C.red : totalCost < -0.5 ? C.blue : C.green);
+    card(8, 11, 'ITEMS WITH A DIFFERENCE', String(withDiff), withDiff ? C.orange : C.green);
+    ws.getRow(5).height = 8;
+
+    // header
+    const heads = ['INGREDIENT', 'UNIT', 'OPENING', 'GRN +', 'AVAILABLE', 'POS USED', 'PHYSICAL', 'KITCHEN USED', 'DIFFERENCE', 'DIFF COST'];
+    ws.getRow(6).height = 26;
+    heads.forEach((h, i) => {
+      const c = ws.getCell(6, 2 + i);
+      c.value = h;
+      c.fill = solid(C.head);
+      c.font = { name: FONT, bold: true, size: 9, color: { argb: C.dim } };
+      c.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+      c.border = { bottom: { style: 'medium', color: { argb: C.orange } } };
+    });
+    ws.autoFilter = { from: { row: 6, column: 2 }, to: { row: 6, column: 11 } };
+
+    // data
+    const base = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    const rowLine = { bottom: { style: 'thin', color: { argb: C.line } } };
+    const inputBox = {
+      top: { style: 'thin', color: { argb: C.inEdge } }, bottom: { style: 'thin', color: { argb: C.inEdge } },
+      left: { style: 'thin', color: { argb: C.inEdge } }, right: { style: 'thin', color: { argb: C.inEdge } }
+    };
+    const dash = c => { c.value = '—'; c.font = { name: FONT, size: 11, bold: true, color: { argb: C.dim } }; };
+
+    rows.forEach((r, k) => {
+      const row = first + k;
+      ws.getRow(row).height = 23;
+      const cell = i => ws.getCell(row, 2 + i);
+      for (let i = 0; i < 10; i++) {
+        const c = cell(i);
+        c.fill = solid(C.surf); c.alignment = base; c.border = rowLine;
+        c.font = { name: FONT, size: 11, color: { argb: C.text } };
+      }
+      cell(0).value = r.name; cell(0).font = { name: FONT, size: 11, bold: true, color: { argb: C.text } };
+      cell(1).value = r.unit; cell(1).font = { name: FONT, size: 10, color: { argb: C.mute } };
+
+      cell(2).value = r.opening; cell(2).numFmt = fmt(r.opening);
+      cell(2).fill = solid(C.inBg); cell(2).border = inputBox;
+
+      cell(3).value = r.grn; cell(3).numFmt = fmt(r.grn, 'plus');
+      cell(3).font = { name: FONT, size: 11, color: { argb: C.green } };
+
+      cell(4).value = r.avail; cell(4).numFmt = fmt(r.avail);
+      cell(4).font = { name: FONT, size: 11, bold: true, color: { argb: C.text } };
+
+      cell(5).value = r.pos; cell(5).numFmt = fmt(r.pos);
+      cell(5).font = { name: FONT, size: 11, color: { argb: C.blue } };
+
+      cell(6).fill = solid(C.inBg); cell(6).border = inputBox;
+      if (r.phys !== null) { cell(6).value = r.phys; cell(6).numFmt = fmt(r.phys); }
+
+      if (r.phys === null) { dash(cell(7)); dash(cell(8)); dash(cell(9)); return; }
+
+      cell(7).value = r.kit; cell(7).numFmt = fmt(r.kit);
+      cell(7).font = { name: FONT, size: 11, bold: true, color: { argb: C.text } };
+
+      const d = r.diff, tone = Math.abs(d) < 0.0005 ? [C.green, C.gBg] : d > 0 ? [C.red, C.rBg] : [C.blue, C.bBg];
+      cell(8).value = d; cell(8).numFmt = fmt(d, 'sign');
+      cell(8).font = { name: FONT, size: 11, bold: true, color: { argb: tone[0] } };
+      cell(8).fill = solid(tone[1]);
+
+      cell(9).value = Math.round(r.cost); cell(9).numFmt = RS;
+      cell(9).font = { name: FONT, size: 11, bold: true, color: { argb: tone[0] } };
+    });
+
+    // total
+    ws.getRow(totalRow).height = 30;
+    const lab = merge(totalRow, 2, 10);
+    lab.value = 'TOTAL DIFFERENCE COST';
+    lab.font = { name: FONT, bold: true, size: 12, color: { argb: C.mute } };
+    lab.fill = solid(C.head);
+    lab.alignment = { vertical: 'middle', horizontal: 'right', indent: 1 };
+    const tc = ws.getCell(totalRow, 11);
+    tc.value = Math.round(totalCost); tc.numFmt = RS;
+    tc.font = { name: FONT, bold: true, size: 13, color: { argb: totalCost > 0.5 ? C.red : totalCost < -0.5 ? C.blue : C.green } };
+    tc.fill = solid(C.head);
+    tc.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+
+    // footnote
+    const fn = merge(totalRow + 2, 2, 11);
+    fn.value = 'Kitchen used = Available − Physical.  Difference = Kitchen used − POS used.   Red + = more left the shelf than was sold (waste / leak).   Blue − = sold more than stock moved.';
+    fn.font = { name: FONT, size: 9, italic: true, color: { argb: C.dim } };
+    fn.alignment = { vertical: 'middle', wrapText: true, indent: 1 };
+    ws.getRow(totalRow + 2).height = 28;
+
+    ws.pageSetup = {
+      paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+      horizontalCentered: true, printTitlesRow: '6:6',
+      margins: { left: 0.25, right: 0.25, top: 0.3, bottom: 0.3, header: 0, footer: 0 }
+    };
+    return wb;
+  }
+  window._stkNcBuild = build;
+
+  window.stkCloseExport = async function () {
+    if (typeof ExcelJS === 'undefined') { showToast('Excel library not loaded — refresh the page', 'error'); return; }
+    const trs = Array.from(document.querySelectorAll('#astock-body tr[data-id]'));
+    const dayEl = document.getElementById('stk-c-day');
+    if (!trs.length || !dayEl) { showToast('Open the Night Count tab first', 'error'); return; }
+
+    const rows = trs.map(tr => {
+      const opening = N(tr.querySelector('.stk-co').value);
+      const grn = N(tr.querySelector('.stk-cg').dataset.v);
+      const avail = opening + grn;
+      const pos = (typeof _stkPOS !== 'undefined' && _stkPOS[tr.dataset.id]) || 0;
+      const raw = tr.querySelector('.stk-cph').value;
+      const counted = raw !== '';
+      const phys = counted ? N(raw) : null;
+      const kit = counted ? avail - phys : null;
+      const diff = counted ? kit - pos : null;
+      return {
+        name: tr.children[0].textContent.trim(), unit: tr.children[1].textContent.trim(),
+        opening: r3(opening), grn: r3(grn), avail: r3(avail), pos: r3(pos),
+        phys: counted ? r3(phys) : null, kit: counted ? r3(kit) : null,
+        diff: counted ? r3(diff) : null, cost: counted ? diff * N(tr.dataset.cost) : null
+      };
+    });
+
+    const ws0 = (document.getElementById('stk-c-ws') || {}).value || '';
+    const we0 = (document.getElementById('stk-c-we') || {}).value || '';
+    const wb = build(rows, {
+      branch: String(activeBranch).toUpperCase(), day: dayEl.value,
+      from: ws0.replace('T', ' '), to: we0.replace('T', ' '),
+      by: currentStaff || '—', at: new Date().toLocaleString('en-PK', { timeZone: 'Asia/Karachi' })
+    });
+
+    const buf = await wb.xlsx.writeBuffer();
+    const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = 'ovenx_' + activeBranch + '_NightCount_' + dayEl.value + '.xlsx';
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    showToast('Night Count downloaded ✅', 'success');
   };
 })();
 </script>
