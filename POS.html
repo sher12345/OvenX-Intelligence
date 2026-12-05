@@ -2829,7 +2829,7 @@ async function _deductInventoryForSaleNow(sale, bizdayOverride, opts) {
     if (!unitsCompatible(r.unit, ing.unit)) _warnOnce('"' + r.name + '": recipe is in ' + (r.unit || '—') + ' but stock is in ' + (ing.unit || '—') + ' — fix the recipe unit');
     await sbInventoryOp('deduct', {
       ingredient_id: ing.id, rawQty: r.qty, fromUnit: r.unit || ing.unit,
-      itemName: ing.name, branch: activeBranch, bizday, billNo: sale.billNo || null
+      itemName: ing.name, branch: activeBranch, bizday, billNo: sale.billNo || null, saleId: sale.id || null
     });
   }
   Object.keys(acc.unmapped).forEach(n => _warnOnce('"' + n + '" has no recipe or stock item — stock not deducted'));
@@ -5995,8 +5995,11 @@ async function _assignKotNumber(orderRef) {
       .gte('created_at', todayKey() + 'T' + String(BIZ_DAY_START_HOUR).padStart(2,'0') + ':00:00+05:00');
     const allNums = [...(txData || []).map(t => t.bill_no), ...(koData || []).map(k => k.kot_no)]
       .filter(b => b && !String(b).startsWith('DLV-')).map(b => String(b).match(/-(\d{1,6})$/)).filter(Boolean).map(m => parseInt(m[1], 10));
-    if (allNums.length > 0) nextNum = Math.max(...allNums) + 1;
-  } catch (e) { console.warn("DB counter check failed, using local counter:", e); }
+    const floorN = allNums.length ? Math.max(...allNums) : 0;
+    const { data: seq, error: seqErr } = await sb.rpc('next_bill_seq', { p_branch: activeBranch, p_bizday: todayKey(), p_floor: floorN });
+    if (seqErr) throw seqErr;
+    nextNum = Number(seq);
+  } catch (e) { console.warn("Atomic bill counter failed, using local counter:", e); }
 
   if (order.kotNo) return order.kotNo; // could've been assigned while we awaited above
 
@@ -12215,7 +12218,7 @@ async function aIngDetail(canon) {
         .select('id,bill_no,items_text,method,staff,created_at,table_loc,type')
         .eq('branch', activeBranch).in('bill_no', soldNos.slice(i, i + 100))
         .gte('created_at', fromISO).lte('created_at', toISO);
-      (data || []).forEach(t => { if (!bills['S' + t.bill_no]) bills['S' + t.bill_no] = t; });
+      (data || []).forEach(t => { (bills['S' + t.bill_no] = bills['S' + t.bill_no] || []).push(t); });
     }
   } catch (e) { console.warn(e); }
 
@@ -12237,7 +12240,7 @@ async function aIngDetail(canon) {
 
   const soldHTML = sold.length ? '<table style="width:100%;border-collapse:collapse;"><tr>' +
     ['Time', 'Bill', 'Paid by', 'Order items', 'Used'].map(x => '<th style="' + th + '">' + x + '</th>').join('') + '</tr>' +
-    sold.slice(0, 200).map(r => { const t = bills['S' + r.bill_no];
+    sold.slice(0, 200).map(r => { const t = (bills['S' + r.bill_no] || []).slice().sort((a, b) => Math.abs(new Date(a.created_at) - new Date(r.at)) - Math.abs(new Date(b.created_at) - new Date(r.at)))[0];
       return '<tr><td style="' + td + '">' + tm(r.at) + '</td><td style="' + td + 'color:#e67e22;">' + esc(r.bill_no || '—') + '</td>' +
         '<td style="' + td + '">' + esc(t ? t.method : '—') + '</td><td style="' + td + 'color:#9aa0b0;">' + items(t) + '</td>' +
         '<td style="' + td + 'font-weight:700;">' + fmt(r.qty) + '</td></tr>'; }).join('') + '</table>' +
@@ -14101,6 +14104,7 @@ function start() {
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>
 <script>
@@ -14956,7 +14960,9 @@ async function loadDrafts() {
 <script>
 window.stkRecipePOS = async function (fromISO, toISO) {
   const rows = await _xcFetchAll(fromISO, toISO);
-  const ctx = await buildConsCtx();            // fresh recipes + ingredient index
+  await loadRecipeCache();                     // always read the latest recipes
+  await ensureIngIndex(true);                  // and the latest stock items
+  const ctx = await buildConsCtx();
   const acc = newConsAcc();
   rows.filter(t => !_XC_NON_BILL.includes(t.method)).forEach(t => {
     const items = _aTxItems(t);
@@ -15245,3 +15251,137 @@ window.stkRecipePOS = async function (fromISO, toISO) {
   #stk-modal div[style*="2fr 1.2fr 1fr 1fr 1fr"]{ min-width:620px; }
 }
 </style>
+<script>
+window.stkRepRecalcPOS = async function (cid) {
+  const c = _stk.closing.find(x => x.id === cid); if (!c) return;
+  if (!c.window_start_at || !c.cutoff_at) { showToast('This closing has no saved shift window', 'error'); return; }
+  if (!confirm('Recalculate POS used for ' + c.bizday + ' using its own shift window?')) return;
+  showToast('Calculating…', 'success');
+  const pos = await stkRecipePOS(c.window_start_at, c.cutoff_at);
+  const its = _stk.closingItems.filter(i => i.closing_id === cid && i.counted);
+  let tot = 0;
+  for (const i of its) {
+    const posconsumed = Math.round((pos[i.ingredient_id] || 0) * 1000) / 1000;
+    const expected = _stkN(i.opening) + _stkN(i.grntoday) - posconsumed;
+    const variance = _stkN(i.physical) - expected;
+    const patch = { posconsumed, expected, variance, variancecost: variance * _stkN(i.costperunit) };
+    const r = await sbWrite('pos_closing_items', 'update', patch, { eq: [['id', i.id]] });
+    if (r.error) { showToast('Save failed: ' + r.error, 'error'); return; }
+    Object.assign(i, patch); tot += patch.variancecost;
+  }
+  await sbWrite('pos_closing', 'update', { variancecost: tot }, { eq: [['id', cid]] });
+  c.variancecost = tot;
+  const pk = iso => new Date(new Date(iso).getTime() + 5 * 3600000).toISOString().slice(0, 16);
+  document.getElementById('a-date-from').value = pk(c.window_start_at);
+  document.getElementById('a-date-to').value = pk(c.cutoff_at);
+  await aLoadTransactions();
+  showToast('POS used updated ✅ — Consumption range set to the same window', 'success');
+  stkRender();
+};
+</script>
+<script id="night-count-sync-consumption">
+(function () {
+  'use strict';
+  const prev = window.stkCloseLoadPOS;
+  window.stkCloseLoadPOS = async function () {
+    const r = await prev.apply(this, arguments);
+    const ws = document.getElementById('stk-c-ws'), we = document.getElementById('stk-c-we');
+    if (ws && we && ws.value && we.value) {
+      const f = document.getElementById('a-date-from'), t = document.getElementById('a-date-to');
+      if (f) f.value = ws.value;
+      if (t) t.value = we.value;
+      _sharedDateRange = { from: ws.value, to: we.value, day: todayKey() };
+      try { localStorage.setItem('ovenx_shared_daterange_' + activeBranch, JSON.stringify(_sharedDateRange)); } catch (e) {}
+      _aTxData = [];   // force Consumption to reload bills for this exact window
+    }
+    return r;
+  };
+})();
+</script>
+<script id="night-count-fixed-window">
+(function () {
+  'use strict';
+
+  function fixedWindow(day) {
+    const next = new Date(new Date(day + 'T00:00:00Z').getTime() + 86400000)
+      .toISOString().slice(0, 10);
+    return {
+      from: day + 'T' + String(BIZ_DAY_START_HOUR).padStart(2, '0') + ':00',
+      to:   next + 'T' + String(BIZ_DAY_START_HOUR - 1).padStart(2, '0') + ':59'
+    };
+  }
+
+  // Every fresh render of Night Count must re-apply the fixed window,
+  // overriding the times stored with an old saved count.
+  const prevRender = window.stkRender;
+  window.stkRender = function () {
+    _stk.fixedFor = null;
+    return prevRender.apply(this, arguments);
+  };
+
+  // First load for a given day sets the fixed window.
+  // Later manual edits of Shift start/end are still respected.
+  const prevLoad = window.stkCloseLoadPOS;
+  window.stkCloseLoadPOS = async function () {
+    const dayEl = document.getElementById('stk-c-day');
+    const ws = document.getElementById('stk-c-ws');
+    const we = document.getElementById('stk-c-we');
+    if (dayEl && ws && we && dayEl.value && _stk.fixedFor !== dayEl.value) {
+      const w = fixedWindow(dayEl.value);
+      ws.value = w.from;
+      we.value = w.to;
+      _stk.fixedFor = dayEl.value;
+    }
+    return prevLoad.apply(this, arguments);
+  };
+})();
+</script>
+<script id="closing-fixed-window">
+(function () {
+  'use strict';
+
+  function fixedWindow(day) {
+    const next = new Date(new Date(day + 'T00:00:00Z').getTime() + 86400000)
+      .toISOString().slice(0, 10);
+    return {
+      from: day + 'T' + String(BIZ_DAY_START_HOUR).padStart(2, '0') + ':00',
+      to:   next + 'T' + String(BIZ_DAY_START_HOUR - 1).padStart(2, '0') + ':59'
+    };
+  }
+
+  window.stkFixClosingWindow = async function (cid) {
+    const c = _stk.closing.find(x => x.id === cid);
+    if (!c) return;
+    const w = fixedWindow(c.bizday);
+    if (!confirm('Set the shift window of ' + c.bizday + ' to\n' +
+      w.from.replace('T', ' ') + '  →  ' + w.to.replace('T', ' ') +
+      '\n\nand recalculate POS used for that window?\n(Live stock is NOT changed.)')) return;
+
+    const r = await sbWrite('pos_closing', 'update', {
+      window_start_at: _dtLocalToISO(w.from),
+      cutoff_at: _dtLocalToISO(w.to)
+    }, { eq: [['id', cid]] });
+    if (r && r.error) { showToast('Could not save window: ' + r.error, 'error'); return; }
+
+    c.window_start_at = _dtLocalToISO(w.from);
+    c.cutoff_at = _dtLocalToISO(w.to);
+
+    // recalculates POS used, variance and cost, then syncs the Consumption range
+    await window.stkRepRecalcPOS(cid);
+  };
+
+  const prev = window.stkRender;
+  window.stkRender = function () {
+    prev.apply(this, arguments);
+    if (_stk.view !== 'hist' || !_stk.repId || _stk.repEdit) return;
+    const tbl = document.getElementById('rp-table');
+    if (!tbl || document.getElementById('fix-window-btn')) return;
+    const b = document.createElement('button');
+    b.id = 'fix-window-btn';
+    b.textContent = '🕐 Set 10 AM window & recalc';
+    b.style.cssText = _stkBtn('#8e44ad') + 'margin:0 8px 8px 0;';
+    b.onclick = () => stkFixClosingWindow(_stk.repId);
+    tbl.closest('div').before(b);
+  };
+})();
+</script>
