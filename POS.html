@@ -13183,14 +13183,32 @@ function diffBadge(d) {
 window.stkLoad = async function () {
   if (!sb) return;
   const br = activeBranch;
+
+  // Supabase caps each request (1000 rows), so read page by page until empty
+  const all = async (makeQuery) => {
+    let rows = [];
+    for (;;) {
+      const { data, error } = await makeQuery().order('id').range(rows.length, rows.length + 999);
+      if (error) return { data: rows, error };
+      if (!data.length) return { data: rows, error: null };
+      rows = rows.concat(data);
+    }
+  };
+
   try {
-    const [ing, grn, gi, cl, ci] = await Promise.all([
+    const [ing, grn, gi, cl] = await Promise.all([
       sb.from('pos_ingredients').select('*').order('name'),
       sb.from('pos_grn').select('*').eq('branch', br).order('bizday', { ascending: false }).limit(500),
-      sb.from('pos_grn_items').select('*').eq('branch', br).order('created_at', { ascending: false }).limit(5000),
-      sb.from('pos_closing').select('*').eq('branch', br).order('bizday', { ascending: false }).limit(200),
-      sb.from('pos_closing_items').select('*').eq('branch', br).order('created_at', { ascending: false }).limit(12000)
+      all(() => sb.from('pos_grn_items').select('*').eq('branch', br).order('created_at', { ascending: false })),
+      sb.from('pos_closing').select('*').eq('branch', br).order('bizday', { ascending: false }).limit(200)
     ]);
+
+    // all detail rows for the closing days loaded above
+    const oldest = (cl.data || []).map(c => c.bizday).sort()[0];
+    const ci = oldest
+      ? await all(() => sb.from('pos_closing_items').select('*').eq('branch', br).gte('bizday', oldest).order('created_at', { ascending: false }))
+      : { data: [], error: null };
+
     _stk.err = ing.error || grn.error || gi.error || cl.error || ci.error || null;
     _stk.ingAll = ing.data || [];
     _stk.ing = _stk.ingAll.filter(i => i.is_active !== false);
@@ -14097,6 +14115,7 @@ function start() {
 })();
 </script>
 
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
