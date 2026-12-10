@@ -2780,9 +2780,15 @@ let _deductChain = Promise.resolve();
 // Deductions run one after another so two quick sales can't overwrite each other's stock count.
 function deductInventoryForSale(sale, bizdayOverride, opts) {
   const p = _deductChain
-    .then(() => _deductInventoryForSaleNow(sale, bizdayOverride, opts || {}))
-    .catch(e => console.error('deductInventoryForSale failed:', e));
-  _deductChain = p;
+    .catch(() => {}) // allow the next sale to run after a previous failure
+    .then(() => _deductInventoryForSaleNow(sale, bizdayOverride, opts || {}));
+
+  // Keep the queue alive, but return the original rejecting promise
+  // so the payment handler can detect a failed deduction.
+  _deductChain = p.catch(e => {
+    console.error('deductInventoryForSale failed:', e);
+  });
+
   return p;
 }
 
@@ -2837,22 +2843,42 @@ async function _deductInventoryForSaleNow(sale, bizdayOverride, opts) {
 }
 
 async function sbInventoryOp(opType, data) {
-  if (!sb) return;
-  if (!isOnline) { showOfflineBlock(); return; }
+  if (!sb) throw new Error('Supabase client unavailable');
+  if (!isOnline) {
+    showOfflineBlock();
+    throw new Error('Offline — inventory was not updated');
+  }
+
   try {
-    await _runInventoryOp(opType, data);
-  } catch(e) {
-    console.error('Inventory op failed:', opType, e.message);
-    showToast('⚠️ Inventory update failed — check your connection', 'error');
+    return await _runInventoryOp(opType, data);
+  } catch (e) {
+    console.error('Inventory op failed:', opType, data?.itemName || data?.ingredient_id, e);
+    showToast(
+      '⚠️ Inventory failed: ' + (data?.itemName || data?.ingredient_id || opType),
+      'error'
+    );
+    throw e;
   }
 }
 
 async function _runInventoryOp(opType, data) {
   if (opType === 'deduct') {
     const { ingredient_id, rawQty, fromUnit, itemName, branch, bizday, billNo, saleId } = data;
-    const { data: cur } = await sb.from('pos_ingredients').select('currentstock,unit').eq('id', ingredient_id).single();
-    const masterUnit = cur?.unit || fromUnit;
-    const useQty = convertQtyToUnit(rawQty, fromUnit, masterUnit);
+const { data: cur, error: curErr } = await sb
+  .from('pos_ingredients')
+  .select('currentstock,unit')
+  .eq('id', ingredient_id)
+  .single();
+
+if (curErr) throw curErr;
+if (!cur) throw new Error('Stock ingredient not found: ' + ingredient_id);
+
+const masterUnit = cur.unit || fromUnit;
+const useQty = convertQtyToUnit(rawQty, fromUnit, masterUnit);
+
+if (!Number.isFinite(useQty) || useQty <= 0) {
+  throw new Error('Invalid deduction quantity for ' + itemName + ': ' + useQty);
+}
     // record the consumption FIRST; if this bill was already deducted by another till, stop
     const ins = await sb.from('pos_consumption').insert([{
 id: Date.now()+'-'+Math.random().toString(36).slice(2),
@@ -2862,8 +2888,24 @@ branch, bizday, ingredient_id, itemname: itemName, qty: useQty, unit: masterUnit
       if (ins.error.code === '23505') return;   // already deducted elsewhere
       throw ins.error;
     }
-    const { data: cur2 } = await sb.from('pos_ingredients').select('currentstock').eq('id', ingredient_id).single();
-    await sb.from('pos_ingredients').update({ currentstock: Math.max(0, (cur2?.currentstock||0) - useQty), updatedat: new Date().toISOString() }).eq('id', ingredient_id);
+const { data: cur2, error: cur2Err } = await sb
+  .from('pos_ingredients')
+  .select('currentstock')
+  .eq('id', ingredient_id)
+  .single();
+
+if (cur2Err) throw cur2Err;
+if (!cur2) throw new Error('Could not reload stock for ' + itemName);
+
+const { error: stockUpdateErr } = await sb
+  .from('pos_ingredients')
+  .update({
+    currentstock: Math.max(0, (Number(cur2.currentstock) || 0) - useQty),
+    updatedat: new Date().toISOString()
+  })
+  .eq('id', ingredient_id);
+
+if (stockUpdateErr) throw stockUpdateErr;
 } else if (opType === 'restore_bill') {
     const { billNo, branch, bizday, saleId } = data;
 
@@ -6423,9 +6465,23 @@ async function completePayment() {
       showToast('⚠️ Could not save this sale — check your internet. Payment NOT recorded, please try again.', 'error');
       throw new Error('validation');
     }
-    completedOrders.push(sale);
-    deductInventoryForSale(sale);
-    saveCustomerRecord();
+completedOrders.push(sale);
+
+// Wait for every ingredient deduction before continuing.
+// The sale is already saved, so an inventory failure must not
+// make the cashier repeat the payment.
+try {
+  await deductInventoryForSale(sale);
+} catch (inventoryErr) {
+  console.error('SALE SAVED BUT INVENTORY DEDUCTION FAILED:', sale.billNo, inventoryErr);
+  showToast(
+    '⚠️ Sale saved, but inventory deduction failed for ' + sale.billNo +
+    '. Check inventory before retrying.',
+    'error'
+  );
+}
+
+saveCustomerRecord();
 
     _paidIdsCacheTime = 0;
     const cashPart = payMethod === 'cash' ? grand : payMethod === 'split' ? sale.splitCash : 0;
@@ -9436,6 +9492,7 @@ async function fpAddNew() {
 }
 
 async function fpSave() {
+  if (!window._fpOrderNo) { const o = await askText('FoodPanda order number:'); if (!o || !o.trim()) return; window._fpOrderNo = o.trim(); }
   if (!fpLines.length) { showToast('No items added', 'error'); return; }
   if (!isOnline) { showToast('No internet', 'error'); return; }
   const total = fpLines.reduce((s,l) => s + l.price * l.qty, 0);
@@ -9444,20 +9501,55 @@ async function fpSave() {
   const id = genId();
   const snap = { kotNo: null, table: null };
   const { res, billNo } = await _insertShiftTxWithRetry(snap, (b) => ({
-    id, branch: activeBranch, date: todayKey(), bill_no: b, type: 'Takeaway', table_loc: 'FoodPanda',
+    id, branch: activeBranch, date: todayKey(), bill_no: b, type: 'Takeaway', table_loc: 'FoodPanda #' + (window._fpOrderNo || ''),
     items, items_text: itemsText, subtotal: total, sc: 0, sc_pct: 0, discount: 0, delivery_charge: 0, tax: 0,
     total, method: 'foodpanda', cash_received: 0, split_cash: 0, split_card: 0,
     staff: currentStaff, customer_name: 'FoodPanda', customer_phone: '', delivery_address: '', kitchen_order_id: null
   }));
   if (res && res.error) { showToast('⚠️ Could not save — check internet. Nothing recorded.', 'error'); return; }
-  const sale = { id, billNo, table: 'FoodPanda', type: 'Takeaway', items, itemsText, total, method: 'foodpanda',
-    time: new Date(), staff: currentStaff, branch: activeBranch, sc: 0, disc: 0, tax: 0, splitCash: 0, splitCard: 0 };
-  if (!completedOrders.some(o => o.id === id)) completedOrders.push(sale);
-  deductInventoryForSale(sale);
+  const sale = {
+    id,
+    billNo,
+    table: 'FoodPanda',
+    type: 'Takeaway',
+    items,
+    itemsText,
+    total,
+    method: 'foodpanda',
+    time: new Date(),
+    staff: currentStaff,
+    branch: activeBranch,
+    sc: 0,
+    disc: 0,
+    tax: 0,
+    splitCash: 0,
+    splitCard: 0
+  };
+
+  if (!completedOrders.some(o => o.id === id)) {
+    completedOrders.push(sale);
+  }
+
+  // Wait for all recipe ingredients to finish deducting.
+  try {
+    await deductInventoryForSale(sale);
+    console.log('FoodPanda inventory deduction completed:', billNo);
+  } catch (inventoryErr) {
+    console.error('FOODPANDA INVENTORY DEDUCTION FAILED:', billNo, inventoryErr);
+    showToast(
+      '⚠️ FoodPanda sale saved, but inventory deduction failed: ' + billNo,
+      'error'
+    );
+  }
+
   salesTotal += total;
-  fpLines = []; fpRender();
-  document.getElementById('fp-search').value = ''; document.getElementById('fp-results').innerHTML = '';
+  fpLines = [];
+  fpRender();
+  document.getElementById('fp-search').value = '';
+  document.getElementById('fp-results').innerHTML = '';
+
   showToast('FoodPanda sale saved — Rs ' + total + ' (' + billNo + ')', 'success');
+window._fpOrderNo = ''; switchView('tables');
 }
 
 let toastTimer;
@@ -15620,6 +15712,36 @@ window.stkRepRecalcPOS = async function (cid) {
     a.href = url; a.download = 'ovenx_' + activeBranch + '_NightCount_' + dayEl.value + '.xlsx';
     document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
     showToast('Night Count downloaded ✅', 'success');
+  };
+})();
+</script>
+<style>
+.table-cell.fp-cell{background:rgba(255,20,120,.18);border-color:#ff2b85;min-height:110px}
+.table-cell.fp-cell:hover{border-color:#ff6aa8}
+.fp-cell .fp-logo{font-size:24px;font-weight:900;color:#ff2b85;letter-spacing:-1px}
+.fp-cell .table-amount{color:#ff6aa8}
+</style>
+<script>
+(function(){
+  const _rtm = renderTableMap;
+  window.renderTableMap = renderTableMap = function(){
+    _rtm();
+    const wrap = document.getElementById('table-grid-wrap'); if(!wrap) return;
+    const NB = ['cash-in','cash-out','void','return','expense','discarded','deleted-delivery','item-void'];
+    const fp = completedOrders.filter(o => o.method==='foodpanda' && !NB.includes(o.method));
+    const total = fp.reduce((s,o)=>s+(o.total||0),0);
+    const sec = document.createElement('div'); sec.className='floor-section';
+    sec.innerHTML = '<div class="floor-label">FoodPanda</div><div class="table-grid"><div class="table-cell fp-cell">' +
+      '<div class="fp-logo">🐼 foodpanda</div><div class="table-name">New Order</div>' +
+      '<div class="table-amount">Today: Rs '+Math.round(total)+'</div>' +
+      '<div style="font-size:10px;color:var(--text2)">'+fp.length+' orders</div></div></div>';
+    sec.querySelector('.fp-cell').onclick = async () => {
+      const o = await askText('FoodPanda order number:');
+      if (!o || !o.trim()) return;
+      window._fpOrderNo = o.trim();
+      switchView('foodpanda');
+    };
+    wrap.insertBefore(sec, wrap.firstChild);
   };
 })();
 </script>
