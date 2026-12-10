@@ -2515,7 +2515,11 @@ const RECIPE_NAME_ALIASES = {
   'Sprite 1.5L': 'Sprite L',
   'Coke 1.5': 'Coke 1.5L',
   'Coke liter': 'Coke 1 Liter', 'Coke litre': 'Coke 1 Liter', 'Cokelitter': 'Coke 1 Liter',
-  'Reg Fries': 'Plain Fries (Reg)', 'Regular Fries': 'Plain Fries (Reg)'
+  'Reg Fries': 'Plain Fries (Reg)', 'Regular Fries': 'Plain Fries (Reg)',
+  'Plain Fries Regular': 'Plain Fries (Reg)',
+'coke l': 'Coke 1 Liter',
+'Dip Sauce Bonfire': 'Dip: Bonfire',
+'Buddy Drink': 'Coke Buddy',
 };
 const _RECIPE_ALIAS_KEYS = {};
 Object.keys(RECIPE_NAME_ALIASES).forEach(k => { _RECIPE_ALIAS_KEYS[ingKey(k)] = RECIPE_NAME_ALIASES[k]; });
@@ -14218,6 +14222,7 @@ function start() {
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>
 <script>
@@ -15742,6 +15747,107 @@ window.stkRepRecalcPOS = async function (cid) {
       switchView('foodpanda');
     };
     wrap.insertBefore(sec, wrap.firstChild);
+  };
+})();
+</script>
+<script id="atomic-deduct">
+(function () {
+  'use strict';
+  const KEY = 'ovenx_deduct_retry';
+  const getQ = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { return []; } };
+  const setQ = q => { try { localStorage.setItem(KEY, JSON.stringify(q)); } catch (e) {} };
+
+  async function send(job) {
+    const { error } = await sb.rpc('deduct_sale_stock', {
+      p_branch: job.branch, p_bizday: job.bizday, p_bill_no: job.billNo || null,
+      p_sale_id: job.saleId ? String(job.saleId) : null, p_lines: job.lines
+    });
+    if (error) throw error;
+  }
+  window._sendDeduct = send;
+
+  let flushing = false;
+  async function flush() {
+    if (!sb || !isOnline || flushing) return;
+    const q = getQ(); if (!q.length) return;
+    flushing = true;
+    const left = [];
+    for (const job of q) { try { await send(job); } catch (e) { left.push(job); } }
+    setQ(left); flushing = false;
+    if (left.length < q.length) showToast('Stock deductions synced (' + (q.length - left.length) + ')', 'success');
+  }
+  setInterval(flush, 30000); setTimeout(flush, 5000);
+
+  window._deductInventoryForSaleNow = async function (sale, bizdayOverride) {
+    if (!sb || !sale || !Array.isArray(sale.items) || !sale.items.length) return;
+    const ctx = await buildConsCtx();
+    if (!ctx.idx || !ctx.idx.byId.size) throw new Error('Ingredient list could not be loaded');
+    const acc = computeUsage(sale.items, sale.type, ctx);
+    const lines = [];
+    for (const r of acc.agg.values()) {
+      const ing = resolveIng(r, ctx.idx);
+      if (!ing) { _warnOnce('No stock item found for "' + r.name + '" — not deducted'); continue; }
+      if (!unitsCompatible(r.unit, ing.unit)) _warnOnce('"' + r.name + '": recipe in ' + (r.unit || '—') + ' but stock in ' + (ing.unit || '—'));
+      const qty = convertQtyToUnit(r.qty, r.unit || ing.unit, ing.unit);
+      if (Number.isFinite(qty) && qty > 0) lines.push({ ingredient_id: String(ing.id), itemname: ing.name, qty, unit: ing.unit });
+    }
+    Object.keys(acc.unmapped).forEach(n => _warnOnce('"' + n + '" has no recipe or stock item — stock not deducted'));
+    Object.keys(acc.missing).forEach(k => _warnOnce('Deal part not found: ' + k));
+    if (!lines.length) return;
+    const job = { branch: activeBranch, bizday: bizdayOverride || todayKey(), billNo: sale.billNo || null, saleId: sale.id || null, lines };
+    try { await send(job); }
+    catch (e) {
+      console.error('Deduct failed, queued for retry:', e);
+      const q = getQ(); q.push(job); setQ(q);
+      showToast('⚠️ Stock deduction queued — will retry automatically', 'error');
+    }
+  };
+
+  /* name aliases for the 4 unlinked items */
+  const ra = { 'Plain Fries Regular': 'Plain Fries (Reg)', 'Dip Sauce Bonfire': 'Dip: Bonfire' };
+  Object.keys(ra).forEach(k => { RECIPE_NAME_ALIASES[k] = ra[k]; _RECIPE_ALIAS_KEYS[ingKey(k)] = ra[k]; });
+  _ING_CANON[ingKey('Coke L')] = ingCanon('Coke 1 Liter');
+  _ING_CANON[ingKey('Buddy Drink')] = ingCanon('Coke Buddy');
+
+  /* audit + repair: finds bills with missing ingredient rows and adds only the missing ones */
+  window.repairDeductions = async function (fromDay, toDay, apply) {
+    if (!sb || !isOnline) { showToast('Offline', 'error'); return; }
+    const NB = ['cash-in','cash-out','void','return','expense','discarded','deleted-delivery','item-void'];
+    const page = async build => { let out = []; for (;;) { const { data, error } = await build().order('id').range(out.length, out.length + 999); if (error) throw error; out = out.concat(data || []); if (!data || data.length < 1000) return out; } };
+
+    let since = null;   // never touch bills older than your last saved Night Count
+    try { const { data } = await sb.from('pos_closing').select('cutoff_at').eq('branch', activeBranch).order('bizday', { ascending: false }).limit(1); since = data && data[0] && data[0].cutoff_at; } catch (e) {}
+
+    const txs = (await page(() => sb.from('shift_transactions').select('id,bill_no,date,type,items,items_text,kitchen_order_id,method,created_at').eq('branch', activeBranch).gte('date', fromDay).lte('date', toDay)))
+      .filter(t => !NB.includes(t.method) && (!since || t.created_at > since));
+    const day = (d, k) => new Date(new Date(d + 'T00:00:00Z').getTime() + k * 86400000).toISOString().slice(0, 10);
+    const cons = await page(() => sb.from('pos_consumption').select('id,sale_id,bill_no,bizday,ingredient_id').eq('branch', activeBranch).gte('bizday', day(fromDay, -1)).lte('bizday', day(toDay, 1)));
+    const bySale = {}, byBill = {}, add = (o, k, v) => (o[k] = o[k] || new Set()).add(v);
+    cons.forEach(c => { const g = String(c.ingredient_id); if (c.sale_id) add(bySale, c.sale_id, g); if (c.bill_no) { add(byBill, c.bizday + '|' + c.bill_no, g); add(byBill, '*|' + c.bill_no, g); } });
+
+    await loadRecipeCache(); await ensureIngIndex(true);
+    const ctx = await buildConsCtx(), report = [];
+    for (const t of txs) {
+      const items = _aTxItems(t); if (!items.length) continue;
+      const acc = computeUsage(items, t.type, ctx);
+      const bk = String(t.bill_no || '').startsWith('DLV-') ? '*|' + t.bill_no : t.date + '|' + t.bill_no;
+      const have = new Set([...(bySale[t.id] || []), ...(bySale[t.kitchen_order_id] || []), ...(byBill[bk] || [])]);
+      const lines = [];
+      for (const r of acc.agg.values()) {
+        const ing = resolveIng(r, ctx.idx);
+        if (!ing || have.has(String(ing.id))) continue;
+        const qty = convertQtyToUnit(r.qty, r.unit || ing.unit, ing.unit);
+        if (qty > 0) lines.push({ ingredient_id: String(ing.id), itemname: ing.name, qty, unit: ing.unit });
+      }
+      if (lines.length) report.push({ bill: t.bill_no, date: t.date, missing: lines.map(l => l.itemname + ' ' + Math.round(l.qty * 100) / 100 + l.unit).join(', '), t, lines });
+    }
+    console.table(report.map(r => ({ bill: r.bill, date: r.date, missing: r.missing })));
+    if (!report.length) { showToast('All bills fully deducted ✅', 'success'); return report; }
+    if (!apply) { showToast(report.length + ' bill(s) have missing deductions — see console, then run again with true', 'error'); return report; }
+    let ok = 0;
+    for (const r of report) { try { await send({ branch: activeBranch, bizday: r.t.date, billNo: r.t.bill_no, saleId: r.t.id, lines: r.lines }); ok++; } catch (e) { console.error(r.bill, e); } }
+    showToast('Repaired ' + ok + ' of ' + report.length + ' bills ✅', ok === report.length ? 'success' : 'error');
+    return report;
   };
 })();
 </script>
