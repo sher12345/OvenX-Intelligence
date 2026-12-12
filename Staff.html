@@ -343,7 +343,7 @@
                             </p>
                         )}
                     </div>
-                    <div className="bg-rose-50 p-10 rounded-[3rem] border-4 border-dashed border-rose-100 text-center">
+                    <div className="bg-rose-50 p-6 rounded-[2.5rem] border-4 border-dashed border-rose-100 text-center">
                         <div className="flex items-center justify-center gap-2 mb-2">
                             <div className="w-2.5 h-2.5 bg-rose-500 rounded-full live-dot"></div>
                             <span className="text-[11px] font-black text-rose-500 uppercase tracking-widest">Live Duration</span>
@@ -517,6 +517,165 @@
                 </div>
             );
         };
+        // --- STAFF: LEAVE + COMPLAINT (shown after PIN login) ---
+        const StaffExtras = ({ me, people, leaves, refresh, toast }) => {
+            const [tab, setTab] = useState(null);
+            const [d, setD] = useState(''); const [t, setT] = useState(''); const [w, setW] = useState('');
+            const [busy, setBusy] = useState(false);
+            const today = new Date().toISOString().split('T')[0];
+            const mine = leaves.filter(l => l.employee_id === me.id).slice(0, 5);
+            const inp = "w-full p-4 bg-slate-50 border-2 rounded-2xl font-black outline-none border-slate-100 focus:border-[#f37021] text-sm";
+            const send = async (table, row, msg) => {
+                setBusy(true);
+                const { error } = await sb.from(table).insert([row]);
+                setBusy(false);
+                if (error) { toast('Failed: ' + error.message, 'error'); return; }
+                toast(msg, 'success'); setD(''); setT(''); setW(''); setTab(null); refresh();
+            };
+            const badge = { Pending: 'bg-amber-100 text-amber-700', Approved: 'bg-emerald-100 text-emerald-700', Rejected: 'bg-red-100 text-red-600' };
+            return (
+                <div className="mt-6 pb-6 text-left">
+                    <div className="grid grid-cols-2 gap-3">
+                        <button onClick={() => setTab(tab === 'leave' ? null : 'leave')} className="py-4 bg-amber-50 text-amber-700 rounded-2xl font-black text-[11px] uppercase border-2 border-amber-200">Request Leave</button>
+                        <button onClick={() => setTab(tab === 'comp' ? null : 'comp')} className="py-4 bg-red-50 text-red-700 rounded-2xl font-black text-[11px] uppercase border-2 border-red-200">File Complaint</button>
+                    </div>
+                    {tab === 'leave' && (
+                        <div className="mt-4 space-y-3">
+                            <input type="date" min={today} className={inp} value={d} onChange={e => setD(e.target.value)} />
+                            <textarea rows={2} placeholder="Reason for leave" className={inp} value={w} onChange={e => setW(e.target.value)} />
+                            <button disabled={busy || !d || !w.trim()} onClick={() => send('leave_requests', { employee_id: me.id, leave_date: d, reason: w.trim() }, 'Request sent to manager')}
+                                className="w-full py-4 bg-[#f37021] text-white rounded-2xl font-black text-xs uppercase btn-3d shadow-[0_4px_0_#b34e12]">Send Request</button>
+                        </div>
+                    )}
+                    {tab === 'comp' && (
+                        <div className="mt-4 space-y-3">
+                            <select className={inp} value={t} onChange={e => setT(e.target.value)}>
+                                <option value="">Complaint against...</option>
+                                {people.map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+                            </select>
+                            <textarea rows={3} placeholder="What happened?" className={inp} value={w} onChange={e => setW(e.target.value)} />
+                            <button disabled={busy || !t || !w.trim()} onClick={() => send('complaints', { employee_id: t, filed_by: me.id, text: w.trim(), complaint_date: today }, 'Complaint sent to manager')}
+                                className="w-full py-4 bg-red-500 text-white rounded-2xl font-black text-xs uppercase btn-3d shadow-[0_4px_0_#991b1b]">Submit Complaint</button>
+                        </div>
+                    )}
+                    {mine.length > 0 && (
+                        <div className="mt-5 space-y-2">
+                            <p className="text-[10px] font-black text-slate-400 tracking-widest">MY LEAVE REQUESTS</p>
+                            {mine.map(l => (
+                                <div key={l.id} className="flex justify-between items-center bg-slate-50 rounded-2xl px-4 py-3 text-xs font-black">
+                                    <span>{new Date(l.leave_date).toLocaleDateString('en-GB')}</span>
+                                    <span className={`px-3 py-1 rounded-xl text-[9px] ${badge[l.status]}`}>{l.status === 'Rejected' ? 'Rejected (Absent)' : l.status}</span>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        // --- ADMIN: REQUESTS TAB ---
+        const AdminInbox = ({ leaves, complaints, kudos, people, refresh, toast }) => {
+            const [f, setF] = useState({ id: '', stars: 5, note: '', cid: '', ctext: '' });
+            const month = new Date().toISOString().slice(0, 7);
+            const nm = id => (people.find(p => p.id === id) || {}).full_name || '—';
+            const pending = leaves.filter(l => l.status === 'Pending');
+            const decided = leaves.filter(l => l.status !== 'Pending').slice(0, 8);
+            const inp = "w-full p-4 bg-slate-50 border-2 rounded-2xl font-black outline-none border-slate-100 focus:border-[#f37021] text-xs";
+            const best = useMemo(() => {
+                const m = {};
+                kudos.filter(k => (k.kudos_date || '').startsWith(month)).forEach(k => { (m[k.employee_id] = m[k.employee_id] || []).push(k.stars); });
+                return Object.entries(m).map(([id, a]) => ({ id, n: a.length, avg: a.reduce((x, y) => x + y, 0) / a.length }))
+                    .sort((a, b) => b.avg - a.avg || b.n - a.n)[0];
+            }, [kudos]);
+            const decide = async (l, status) => {
+                const { error } = await sb.from('leave_requests').update({ status }).eq('id', l.id);
+                if (error) { toast('Failed to update', 'error'); return; }
+                toast(status === 'Approved' ? 'Leave approved' : 'Leave rejected, counts as absent', 'info'); refresh();
+            };
+            const add = async (table, row, msg, reset) => {
+                const { error } = await sb.from(table).insert([row]);
+                if (error) { toast('Failed: ' + error.message, 'error'); return; }
+                toast(msg, 'success'); setF({ ...f, ...reset }); refresh();
+            };
+            const card = "bg-white rounded-[2.5rem] border shadow-xl p-8 mb-8";
+            return (
+                <div className="animate-fade uppercase font-black">
+                    <h2 className="text-4xl font-black tracking-tighter text-[#8b0000] mb-10">Requests & Feedback</h2>
+
+                    <div className={card}>
+                        <p className="text-[10px] tracking-widest text-slate-400 mb-4">LEAVE REQUESTS · {pending.length} PENDING</p>
+                        {pending.length === 0 && <p className="text-slate-300 text-xs">No pending requests</p>}
+                        {pending.map(l => (
+                            <div key={l.id} className="flex flex-wrap items-center justify-between gap-3 bg-amber-50 rounded-2xl p-5 mb-3">
+                                <div>
+                                    <p className="text-base">{nm(l.employee_id)}</p>
+                                    <p className="text-[11px] text-amber-700">{new Date(l.leave_date).toLocaleDateString('en-GB')} · {l.reason}</p>
+                                </div>
+                                <div className="flex gap-2">
+                                    <button onClick={() => decide(l, 'Approved')} className="px-6 py-3 bg-emerald-500 text-white rounded-2xl text-[10px] btn-3d shadow-[0_4px_0_#065f46]">Accept</button>
+                                    <button onClick={() => decide(l, 'Rejected')} className="px-6 py-3 bg-red-500 text-white rounded-2xl text-[10px] btn-3d shadow-[0_4px_0_#991b1b]">Reject</button>
+                                </div>
+                            </div>
+                        ))}
+                        {decided.map(l => (
+                            <div key={l.id} className="flex justify-between text-[11px] py-2 border-t text-slate-500">
+                                <span>{nm(l.employee_id)} · {new Date(l.leave_date).toLocaleDateString('en-GB')}</span>
+                                <span className={l.status === 'Approved' ? 'text-emerald-600' : 'text-red-500'}>{l.status === 'Rejected' ? 'Rejected (Absent)' : 'Approved'}</span>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className={card}>
+                        <p className="text-[10px] tracking-widest text-slate-400 mb-4">COMPLAINTS</p>
+                        <div className="grid md:grid-cols-3 gap-3 mb-5">
+                            <select className={inp} value={f.cid} onChange={e => setF({ ...f, cid: e.target.value })}>
+                                <option value="">Against...</option>{people.map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+                            </select>
+                            <input className={inp} placeholder="Complaint" value={f.ctext} onChange={e => setF({ ...f, ctext: e.target.value })} />
+                            <button disabled={!f.cid || !f.ctext.trim()} onClick={() => add('complaints', { employee_id: f.cid, text: f.ctext.trim() }, 'Complaint saved', { cid: '', ctext: '' })}
+                                className="bg-red-500 text-white rounded-2xl text-[10px] py-4 btn-3d shadow-[0_4px_0_#991b1b]">Add Complaint</button>
+                        </div>
+                        {complaints.length === 0 && <p className="text-slate-300 text-xs">No complaints</p>}
+                        {complaints.slice(0, 15).map(c => (
+                            <div key={c.id} className="border-t py-3 text-xs">
+                                <p>Against {nm(c.employee_id)} <span className="text-slate-400">· by {c.filed_by ? nm(c.filed_by) : 'Manager'} · {new Date(c.complaint_date).toLocaleDateString('en-GB')}</span></p>
+                                <p className="text-slate-500 normal-case font-bold mt-1">{c.text}</p>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className={card}>
+                        <p className="text-[10px] tracking-widest text-slate-400 mb-4">GOOD WORK · STAR RATING</p>
+                        {best && (
+                            <div className="bg-yellow-50 border-2 border-yellow-200 rounded-2xl p-5 mb-5 text-center">
+                                <p className="text-[10px] text-yellow-600">BEST STAFF OF THE MONTH</p>
+                                <p className="text-2xl">{nm(best.id)}</p>
+                                <p className="text-yellow-600">{'★'.repeat(Math.round(best.avg))} {best.avg.toFixed(1)} / 5 · {best.n} ratings</p>
+                            </div>
+                        )}
+                        <div className="grid md:grid-cols-2 gap-3">
+                            <select className={inp} value={f.id} onChange={e => setF({ ...f, id: e.target.value })}>
+                                <option value="">Staff...</option>{people.map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+                            </select>
+                            <div className="flex gap-1">
+                                {[1, 2, 3, 4, 5].map(s => (
+                                    <button key={s} onClick={() => setF({ ...f, stars: s })} className={`flex-1 rounded-xl text-sm ${f.stars === s ? 'bg-yellow-400 text-black' : 'bg-slate-100 text-slate-500'}`}>{s}★</button>
+                                ))}
+                            </div>
+                        </div>
+                        <input className={inp + ' mt-3'} placeholder="What was the good work?" value={f.note} onChange={e => setF({ ...f, note: e.target.value })} />
+                        <button disabled={!f.id || !f.note.trim()} onClick={() => add('kudos', { employee_id: f.id, stars: f.stars, note: f.note.trim() }, 'Rating saved', { id: '', note: '', stars: 5 })}
+                            className="w-full mt-3 py-4 bg-[#f37021] text-white rounded-2xl text-[11px] btn-3d shadow-[0_4px_0_#b34e12]">Save Rating</button>
+                        {kudos.slice(0, 10).map(k => (
+                            <div key={k.id} className="border-t mt-3 pt-3 text-xs flex justify-between gap-3">
+                                <span>{nm(k.employee_id)} <span className="text-slate-400 normal-case font-bold">· {k.note}</span></span>
+                                <span className="text-yellow-500 shrink-0">{'★'.repeat(k.stars)}</span>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+        };
 
         // --- MAIN APP ---
         const App = () => {
@@ -544,6 +703,9 @@
             // Raw data from the database (every branch)
             const [allProfiles, setAllProfiles] = useState([]);
             const [allLogs, setAllLogs] = useState([]);
+            const [allLeaves, setAllLeaves] = useState([]);
+            const [allComplaints, setAllComplaints] = useState([]);
+            const [allKudos, setAllKudos] = useState([]);
 
             // Branch-scoped data used by the whole UI
             const profiles = useMemo(
@@ -555,6 +717,11 @@
                 [allLogs, activeBranch]
             );
 
+                        const branchIds = useMemo(() => new Set(profiles.map(p => p.id)), [profiles]);
+            const leaves = useMemo(() => allLeaves.filter(x => branchIds.has(x.employee_id)), [allLeaves, branchIds]);
+            const complaints = useMemo(() => allComplaints.filter(x => branchIds.has(x.employee_id)), [allComplaints, branchIds]);
+            const kudos = useMemo(() => allKudos.filter(x => branchIds.has(x.employee_id)), [allKudos, branchIds]);
+            useEffect(() => { const i = setInterval(() => refreshData(), 20000); return () => clearInterval(i); }, []);
             const recentEditsRef = useRef({});
             const [currentTime, setCurrentTime] = useState(Date.now());
 
@@ -683,6 +850,13 @@
                 if (!isMountedRef.current) return;
                 if (!pe) setAllProfiles(p || []);
                 if (!le) setAllLogs(l || []);
+                const { data: lv } = await sb.from('leave_requests').select('*').order('created_at', { ascending: false });
+                const { data: cp } = await sb.from('complaints').select('*').order('created_at', { ascending: false });
+                const { data: kd } = await sb.from('kudos').select('*').order('created_at', { ascending: false });
+                if (!isMountedRef.current) return;
+                if (lv) setAllLeaves(lv);
+                if (cp) setAllComplaints(cp);
+                if (kd) setAllKudos(kd);
             };
 
             // --- AUTH ---
@@ -997,8 +1171,9 @@
                 const currentHour = today.getHours();
                 const canShow = !isToday || (isToday && currentHour >= 2);
                 if (!canShow) return [];
-                return adminProcessedData.filter(staff => !staff.hasCheckedIn);
-            }, [adminProcessedData, dateMode, startDate, currentTime]);
+                const approved = new Set(leaves.filter(l => l.status === 'Approved' && l.leave_date === startDate).map(l => l.employee_id));
+                return adminProcessedData.filter(staff => !staff.hasCheckedIn && !approved.has(staff.id));
+            }, [adminProcessedData, dateMode, startDate, currentTime, leaves]);
 
             const canShowAbsentees = useMemo(() => {
                 if (dateMode !== 'absentees') return true;
@@ -1243,9 +1418,9 @@
 
                     <div className="flex-1 flex overflow-hidden">
                         {view === 'kiosk' ? (
-                            <div className="flex-1 flex items-center justify-center p-6 bg-[#F1F5F9] relative overflow-hidden font-black uppercase">
+                            <div className="flex-1 flex items-start justify-center p-6 bg-[#F1F5F9] relative overflow-y-auto custom-scroll font-black uppercase">
                                 {!employee ? (
-                                    <div className="kiosk-card p-10 max-w-md w-full animate-fade relative overflow-hidden">
+                                    <div className="kiosk-card p-8 md:p-10 max-w-md w-full animate-fade relative overflow-hidden my-auto">
                                         <div className="absolute top-0 left-0 w-full h-full bg-gradient-to-br from-orange-50/50 via-white to-red-50/50 pointer-events-none"></div>
                                         <div className="absolute -top-20 -right-20 w-40 h-40 bg-[#f37021]/20 rounded-full blur-3xl"></div>
                                         <div className="absolute -bottom-20 -left-20 w-40 h-40 bg-[#8b0000]/10 rounded-full blur-3xl"></div>
@@ -1346,7 +1521,7 @@
                                         )}
                                     </div>
                                 ) : (
-                                    <div className="kiosk-card p-12 max-w-lg w-full text-center animate-fade shadow-2xl relative overflow-hidden">
+                                    <div className="kiosk-card p-8 md:p-12 max-w-lg w-full text-center animate-fade shadow-2xl relative overflow-hidden my-auto">
                                         <div className="absolute top-0 left-0 w-full h-full bg-gradient-to-br from-orange-50/50 via-white to-red-50/50 pointer-events-none"></div>
                                         <div className="relative z-10">
                                             <h2 className="text-5xl font-black text-[#8b0000] tracking-tighter uppercase">{employee.full_name}</h2>
@@ -1365,7 +1540,7 @@
                                                 <div>
                                                     <LiveShiftEngine startTime={employee.currentShift.check_in} dailyRate={employee.daily_rate} />
                                                     <button onClick={() => toggleShift('out')} disabled={shiftLoading}
-                                                        className="w-full mt-10 py-7 bg-[#8b0000] text-white rounded-[2.5rem] font-black text-2xl btn-3d shadow-[0_6px_0px_#5e0000] uppercase flex items-center justify-center gap-3">
+                                                        className="w-full mt-6 py-5 bg-[#8b0000] text-white rounded-[2.5rem] font-black text-2xl btn-3d shadow-[0_6px_0px_#5e0000] uppercase flex items-center justify-center gap-3">
                                                         {shiftLoading ? <span className="spinner"></span> : 'Finish Shift'}
                                                     </button>
                                                 </div>
@@ -1375,6 +1550,7 @@
                                                     {shiftLoading ? <span className="spinner"></span> : 'Start Shift'}
                                                 </button>
                                             )}
+                                            <StaffExtras me={employee} people={profiles.filter(p => p.is_active !== false && p.id !== employee.id)} leaves={allLeaves} refresh={refreshData} toast={showToast} />
                                             <button onClick={() => setEmployee(null)} className="mt-10 text-slate-400 font-bold hover:text-[#f37021] text-[11px] uppercase tracking-widest">Logout</button>
                                         </div>
                                     </div>
@@ -1386,6 +1562,7 @@
                                     <button onClick={() => setAdminTab('overview')} className={`flex items-center gap-4 px-6 py-4 text-sm font-black transition-all ${adminTab==='overview'?'sidebar-active':'text-white/60 hover:text-white'}`}><Icons.layout className="w-5 h-5" /> Dashboard</button>
                                     <button onClick={() => setAdminTab('staff')} className={`flex items-center gap-4 px-6 py-4 text-sm font-black transition-all ${adminTab==='staff'?'sidebar-active':'text-white/60 hover:text-white'}`}><Icons.users className="w-5 h-5" /> Management</button>
                                     <button onClick={() => setAdminTab('logs')} className={`flex items-center gap-4 px-6 py-4 text-sm font-black transition-all ${adminTab==='logs'?'sidebar-active':'text-white/60 hover:text-white'}`}><Icons.clock className="w-5 h-5" /> History Logs</button>
+                                    <button onClick={() => setAdminTab('inbox')} className={`flex items-center gap-4 px-6 py-4 text-sm font-black transition-all ${adminTab==='inbox'?'sidebar-active':'text-white/60 hover:text-white'}`}><Icons.alert className="w-5 h-5" /> Requests {leaves.filter(l => l.status === 'Pending').length > 0 && <span className="ml-auto bg-white text-[#8b0000] rounded-full px-2 text-[10px]">{leaves.filter(l => l.status === 'Pending').length}</span>}</button>
                                 </aside>
 
                                 <main className="flex-1 p-8 md:p-12 overflow-y-auto custom-scroll">
@@ -1619,6 +1796,8 @@
                                             </div>
                                         </div>
                                     )}
+
+                                    {adminTab === 'inbox' && <AdminInbox leaves={leaves} complaints={complaints} kudos={kudos} people={allProfiles} refresh={refreshData} toast={showToast} />}
 
                                     {adminTab === 'logs' && (
                                         <div className="animate-fade uppercase font-black">
