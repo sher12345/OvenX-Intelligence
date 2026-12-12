@@ -2558,7 +2558,7 @@ async function ensureIngIndex(force) {
   if (!sb) return _ingIndex;
   if (!force && _ingIndex.loadedAt && Date.now() - _ingIndex.loadedAt < 5 * 60 * 1000) return _ingIndex;
   try {
-    const { data, error } = await sb.from('pos_ingredients').select('id,name,unit,is_active');
+    const { data, error } = await sb.from('pos_ingredients').select('id,name,unit,is_active').eq('branch', activeBranch);
     if (error) throw error;
     const refIds = new Set(); // ids recipes already point at win when the table has look-alike rows
     Object.values(_recipeCache || {}).forEach(r => (r || []).forEach(i => { if (i && i.ingredient_id) refIds.add(String(i.ingredient_id)); }));
@@ -10968,7 +10968,7 @@ let _aCharts = {};
 let _invIngredients = [];
 async function loadInvIngredients() {
   if (!sb) return;
-  const { data } = await sb.from('pos_ingredients').select('id,name,unit,is_active');
+  const { data } = await sb.from('pos_ingredients').select('id,name,unit,is_active').eq('branch', activeBranch);
   _invIngredients = (data || []).filter(i => i.is_active !== false);
 }
 
@@ -11009,7 +11009,7 @@ async function stkLoad() {
   const br = activeBranch;
   try {
     const [ing, grn, gi, cl, ci] = await Promise.all([
-      sb.from('pos_ingredients').select('*').order('name'),
+      sb.from('pos_ingredients').select('*').eq('branch', br).order('name'),
       sb.from('pos_grn').select('*').eq('branch', br).order('bizday', { ascending: false }).limit(300),
       sb.from('pos_grn_items').select('*').eq('branch', br).order('created_at', { ascending: false }).limit(3000),
       sb.from('pos_closing').select('*').eq('branch', br).order('bizday', { ascending: false }).limit(120),
@@ -11275,8 +11275,8 @@ const STK_SEED = [
 async function stkImportSeed() {
   if (!sb || !isOnline) { showToast('No internet connection', 'error'); return; }
   const [ingR, recR] = await Promise.all([
-    sb.from('pos_ingredients').select('id,name,unit,is_active'),
-    sb.from('item_recipes').select('*')
+    sb.from('pos_ingredients').select('id,name,unit,is_active').eq('branch', activeBranch),
+    sb.from('item_recipes').select('*').eq('branch', activeBranch)
   ]);
   if (ingR.error || recR.error) { showToast('Could not read data: ' + ((ingR.error || recR.error).message), 'error'); return; }
   const rows = (ingR.data || []).filter(r => r.is_active !== false);
@@ -11329,12 +11329,12 @@ async function stkImportSeed() {
   // 4) write sheet values
   for (const x of toUpd) {
     await sbWrite('pos_ingredients', 'update',
-      { name: x.name, unit: x.unit, costperunit: x.cost, currentstock: x.stock, is_active: true, updatedat: now },
+      { name: x.name, unit: x.unit, costperunit: x.cost, ...(activeBranch === 'MULTAN' ? { currentstock: x.stock } : {}), is_active: true, updatedat: now },
       { eq: [['id', x.row.id]] });
   }
   if (toAdd.length) {
     const res = await sbWrite('pos_ingredients', 'insert', toAdd.map(x => ({
-      id: genId(), name: x.name, unit: x.unit, costperunit: x.cost, currentstock: x.stock, minlevel: 0, is_active: true, updatedat: now })));
+      id: genId(), branch: activeBranch, name: x.name, unit: x.unit, costperunit: x.cost, currentstock: activeBranch === 'MULTAN' ? x.stock : 0, minlevel: 0, is_active: true, updatedat: now })));
     if (res && res.error) { showToast('Creating new items failed: ' + res.error, 'error'); return; }
   }
 
@@ -11390,7 +11390,7 @@ async function stkCreateMissing() {
   if (!confirm('Create ' + list.length + ' new stock items with stock 0 and cost 0?\n\nYou can set cost and stock afterwards via Stock List / GRN / Physical Count.')) return;
   const now = new Date().toISOString();
   const res = await sbWrite('pos_ingredients', 'insert', list.map(x => ({
-    id: genId(), name: x.name, unit: x.unit.toLowerCase() === 'l' ? 'L' : x.unit.toLowerCase(),
+    id: genId(), branch: activeBranch, name: x.name, unit: x.unit.toLowerCase() === 'l' ? 'L' : x.unit.toLowerCase(),
     costperunit: 0, currentstock: 0, minlevel: 0, is_active: true, updatedat: now })));
   if (res && res.error) { showToast('Failed: ' + res.error, 'error'); return; }
   _ingIndex.loadedAt = 0;
@@ -13299,7 +13299,7 @@ window.stkLoad = async function () {
 
   try {
     const [ing, grn, gi, cl] = await Promise.all([
-      sb.from('pos_ingredients').select('*').order('name'),
+      sb.from('pos_ingredients').select('*').eq('branch', activeBranch).order('name'),
       sb.from('pos_grn').select('*').eq('branch', br).order('bizday', { ascending: false }).limit(500),
       all(() => sb.from('pos_grn_items').select('*').eq('branch', br).order('created_at', { ascending: false })),
       sb.from('pos_closing').select('*').eq('branch', br).order('bizday', { ascending: false }).limit(200)
@@ -13482,7 +13482,7 @@ window.stkSaveIng = async function (id) {
   };
   let res;
   if (id) res = await sbWrite('pos_ingredients', 'update', rec, { eq: [['id', id]] });
-  else { rec.id = genId(); res = await sbWrite('pos_ingredients', 'insert', [rec]); }
+  else { rec.id = genId(); rec.branch = activeBranch; res = await sbWrite('pos_ingredients', 'insert', [rec]); }
   if (res.error) { showToast('Save failed: ' + res.error + ' (did you run the SQL?)', 'error'); return; }
   _ingIndex.loadedAt = 0; stkCloseModal(); showToast('Saved');
   if (typeof loadInvIngredients === 'function') loadInvIngredients();
@@ -13726,7 +13726,7 @@ window.stkCloseLoadPOS = async function () {
   document.querySelectorAll('#astock-body tr[data-id]').forEach(tr => {
     const p = pos[tr.dataset.id] || 0;
     tr.querySelector('.stk-cp').textContent = F(p, 3);
-    if (tr.dataset.noprev) tr.querySelector('.stk-co').value = Math.round((N(tr.dataset.cur) + p - N(tr.querySelector('.stk-cg').dataset.v)) * 1000) / 1000;
+    if (tr.dataset.noprev) tr.querySelector('.stk-co').value = 0;
     window.stkCloseCalc(tr.querySelector('.stk-co'));
   });
 };
@@ -14256,7 +14256,7 @@ function start() {
 
   window.stkKeepExcel = async function () {
     if (!sb || !isOnline) { showToast('No internet connection', 'error'); return; }
-    const [a, b] = await Promise.all([sb.from('pos_ingredients').select('*'), sb.from('item_recipes').select('*')]);
+    const [a, b] = await Promise.all([sb.from('pos_ingredients').select('*').eq('branch', activeBranch), sb.from('item_recipes').select('*').eq('branch', activeBranch)]);
     if (a.error || b.error) { showToast('Could not read data: ' + (a.error || b.error).message, 'error'); return; }
     const rows = a.data || [], recipes = b.data || [];
     const byId = new Map(rows.map(r => [String(r.id), r]));
@@ -14310,7 +14310,7 @@ function start() {
     download('ovenx-backup-' + stamp + '.json', JSON.stringify({ pos_ingredients: rows, item_recipes: recipes }));
     download('ovenx-report-' + stamp + '.txt', report);
     if (!confirm('A backup and a full report were downloaded.\n\n' + report.slice(0, 900) + '\n\nApply these changes?')) return;
-    const useCount = confirm('Also set stock to the 29 Nov physical count from your Excel?\n\nOK = overwrite current stock\nCancel = keep current stock');
+    const useCount = activeBranch === 'MULTAN' && confirm('Also set stock to the 29 Nov physical count from your Excel?\n\nOK = overwrite current stock\nCancel = keep current stock');
 
     try {
       const now = new Date().toISOString();
@@ -14325,7 +14325,7 @@ function start() {
       }
       for (const w of add) {
         const k = ingCanon(w.name), id = genId();
-        await must(sbWrite('pos_ingredients', 'insert', [{ id, name: w.name, unit: w.unit, costperunit: w.cost,
+        await must(sbWrite('pos_ingredients', 'insert', [{ id, branch: activeBranch, name: w.name, unit: w.unit, costperunit: w.cost,
           currentstock: (useCount && COUNT[w.name]) || 0, minlevel: 0, is_active: true, updatedat: now }]));
         keep.set(k, { id, isNew: true });
       }
