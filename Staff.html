@@ -133,11 +133,27 @@
         const SUPABASE_KEY = 'sb_publishable_3JnTs-MS475tjzYWpK3d8g_4j81ObNT';
         const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
+        // --- BRANCHES ---
+        // To add another branch later, just add its name here.
+        const BRANCHES = ['Multan', 'BWP'];
+        const DEFAULT_BRANCH = 'Multan';
+        const getBranch = (p) => (p && p.branch) ? p.branch : DEFAULT_BRANCH;
+
+        const readStored = (key, allowed, fallback) => {
+            try {
+                const v = localStorage.getItem(key);
+                return allowed.includes(v) ? v : fallback;
+            } catch (e) { return fallback; }
+        };
+        const writeStored = (key, value) => {
+            try { localStorage.setItem(key, value); } catch (e) {}
+        };
+
         // --- HELPERS ---
         const bufferToBase64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
         const strToBuffer = (str) => new TextEncoder().encode(str);
 
-        // FIX: Salary uses daily_rate as a 10-hour day rate (as labeled in UI)
+        // Salary uses daily_rate as a 10-hour day rate (as labeled in UI)
         // hours worked = secs / 3600
         // hourly rate  = daily_rate / 10
         // earned       = (secs / 3600) * (daily_rate / 10) = (secs * daily_rate) / 36000
@@ -154,7 +170,7 @@
             a.play().catch(() => {});
         };
 
-        // FIX: Correct DST-safe local ISO conversion
+        // DST-safe local ISO conversion
         const toLocalISO = (iso) => {
             if (!iso) return '';
             const d = new Date(iso);
@@ -276,8 +292,21 @@
                     <line x1="18" y1="6" x2="6" y2="18"/>
                     <line x1="6" y1="6" x2="18" y2="18"/>
                 </svg>
+            ),
+            mapPin: ({ className = "w-4 h-4" }) => (
+                <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+                    <circle cx="12" cy="10" r="3"/>
+                </svg>
             )
         };
+
+        // --- BRANCH BADGE ---
+        const BranchBadge = ({ branch }) => (
+            <span className={`px-2 py-1 rounded-lg text-[8px] font-black uppercase tracking-wider ${branch === 'BWP' ? 'bg-indigo-100 text-indigo-600' : 'bg-orange-100 text-[#b34e12]'}`}>
+                {branch}
+            </span>
+        );
 
         // --- LIVE SHIFT ENGINE ---
         const LiveShiftEngine = ({ startTime, dailyRate }) => {
@@ -298,7 +327,7 @@
             const s = seconds % 60;
             const liveMoney = calcEarnings(seconds, dailyRate);
 
-            // FIX: Show "Day 2" indicator if shift spans past midnight into next day
+            // Show "Day 2" indicator if shift spans past midnight into next day
             const shiftStartDate = new Date(startTime).toDateString();
             const nowDate = new Date().toDateString();
             const isNextDay = shiftStartDate !== nowDate;
@@ -336,10 +365,10 @@
                         <Icons.alert className="w-8 h-8" />
                     </div>
                     <p className="text-center font-black text-lg text-slate-800 mb-2 uppercase">{message}</p>
-                    <p className="text-center text-xs text-slate-400 font-bold mb-8 uppercase">This action cannot be undone</p>
+                    <p className="text-center text-xs text-slate-400 font-bold mb-8 uppercase">Please confirm this action</p>
                     <div className="flex gap-4">
                         <button onClick={onCancel} className="flex-1 py-4 bg-slate-100 text-slate-600 rounded-[2rem] font-black text-sm uppercase">Cancel</button>
-                        <button onClick={onConfirm} className="flex-1 py-4 bg-red-500 text-white rounded-[2rem] font-black text-sm btn-3d shadow-[0_4px_0_#991b1b] uppercase">Delete</button>
+                        <button onClick={onConfirm} className="flex-1 py-4 bg-red-500 text-white rounded-[2rem] font-black text-sm btn-3d shadow-[0_4px_0_#991b1b] uppercase">Confirm</button>
                     </div>
                 </div>
             </div>
@@ -370,7 +399,6 @@
             const doughRef = useRef(null);
             const charts = useRef({ line: null, dough: null });
 
-            // Compute chart data only from logs (stable — not currentTime-driven)
             const chartData = useMemo(() => {
                 const labels = [...Array(7)].map((_, i) => {
                     const d = new Date(); d.setDate(d.getDate() - (6 - i));
@@ -383,8 +411,6 @@
                         .filter(l => new Date(l.check_in).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) === label)
                         .reduce((sum, log) => {
                             const start = new Date(log.check_in);
-                            // Closed shifts: use actual checkout. Live shifts on today: use now (snapshot).
-                            // Live shifts on past days: cap at midnight of that day.
                             let end;
                             if (log.check_out) {
                                 end = new Date(log.check_out);
@@ -460,13 +486,13 @@
                     if (charts.current.line) { charts.current.line.destroy(); charts.current.line = null; }
                     if (charts.current.dough) { charts.current.dough.destroy(); charts.current.dough = null; }
                 };
-            }, []); // Only runs once — creates the chart instances
+            }, []);
 
             // Update charts in-place when data changes (no destroy/recreate = no blink)
             useEffect(() => {
                 if (charts.current.line) {
                     charts.current.line.data.datasets[0].data = chartData.costPoints;
-                    charts.current.line.update('none'); // 'none' = skip animation on data refresh
+                    charts.current.line.update('none');
                 }
                 if (charts.current.dough) {
                     charts.current.dough.data.datasets[0].data = [
@@ -501,28 +527,47 @@
             const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
             const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
             const [pin, setPin] = useState('');
-            const [pinError, setPinError] = useState(false);   // FIX: visual PIN error state
+            const [pinError, setPinError] = useState(false);
             const [employee, setEmployee] = useState(null);
             const [search, setSearch] = useState('');
-            
-            const [profiles, setProfiles] = useState([]);
-            const [logs, setLogs] = useState([]);
-            // FIX: recentEdits now stores timestamps AND auto-prunes entries older than 60s
+
+            // --- BRANCH STATE ---
+            // kioskBranch: which branch THIS device/tablet belongs to (saved on the device)
+            // adminBranch: which branch the admin is currently viewing ('ALL' = every branch)
+            const [kioskBranch, setKioskBranchState] = useState(() => readStored('ovenx_kiosk_branch', BRANCHES, DEFAULT_BRANCH));
+            const [adminBranch, setAdminBranchState] = useState(() => readStored('ovenx_admin_branch', [...BRANCHES, 'ALL'], DEFAULT_BRANCH));
+            const setKioskBranch = (b) => { setKioskBranchState(b); writeStored('ovenx_kiosk_branch', b); };
+            const setAdminBranch = (b) => { setAdminBranchState(b); writeStored('ovenx_admin_branch', b); };
+            const activeBranch = view === 'admin' ? adminBranch : kioskBranch;
+            const branchLabel = activeBranch === 'ALL' ? 'All Branches' : activeBranch;
+
+            // Raw data from the database (every branch)
+            const [allProfiles, setAllProfiles] = useState([]);
+            const [allLogs, setAllLogs] = useState([]);
+
+            // Branch-scoped data used by the whole UI
+            const profiles = useMemo(
+                () => activeBranch === 'ALL' ? allProfiles : allProfiles.filter(p => getBranch(p) === activeBranch),
+                [allProfiles, activeBranch]
+            );
+            const logs = useMemo(
+                () => activeBranch === 'ALL' ? allLogs : allLogs.filter(l => getBranch(l.profiles) === activeBranch),
+                [allLogs, activeBranch]
+            );
+
             const recentEditsRef = useRef({});
             const [currentTime, setCurrentTime] = useState(Date.now());
 
             // Loading/async states
-            const [shiftLoading, setShiftLoading] = useState(false);  // FIX: debounce check-in
+            const [shiftLoading, setShiftLoading] = useState(false);
             const [toast, setToast] = useState(null);
-            const [confirmModal, setConfirmModal] = useState(null);   // FIX: replace confirm()
-            const adminPasswordRef = useRef(null);                     // FIX: replace prompt()
+            const [confirmModal, setConfirmModal] = useState(null);
 
             // Modal States
             const [editLog, setEditLog] = useState(null);
             const [editStaff, setEditStaff] = useState(null);
             const [isStaffModal, setIsStaffModal] = useState(false);
-            const [newStaff, setNewStaff] = useState({ name: '', id: '', rate: '', shift_start: '', shift_end: '' });
-            // Extra hours modal
+            const [newStaff, setNewStaff] = useState({ name: '', id: '', rate: '', shift_start: '', shift_end: '', branch: DEFAULT_BRANCH });
             const [extraHoursModal, setExtraHoursModal] = useState(null);
             const [extraHours, setExtraHours] = useState('');
             const [extraMinutes, setExtraMinutes] = useState('');
@@ -536,7 +581,7 @@
                 return () => { clearInterval(timer); isMountedRef.current = false; };
             }, []);
 
-            // FIX: Prune stale recentEdits entries every minute
+            // Prune stale recentEdits entries every minute
             useEffect(() => {
                 const pruner = setInterval(() => {
                     const now = Date.now();
@@ -548,7 +593,7 @@
                 return () => clearInterval(pruner);
             }, []);
 
-            // FIX: Use Supabase real-time subscriptions instead of polling
+            // Supabase real-time subscriptions
             useEffect(() => {
                 refreshData();
 
@@ -572,19 +617,18 @@
                 };
             }, []);
 
-            // FIX: Auto-checkout — use a ref-based flag so it only runs once per minute
-            // and doesn't create a closure over stale logs
+            // Auto-checkout runs on ALL branches' data (not just the one on screen),
+            // so shifts at a branch you are not viewing still close on time.
             const lastAutoCheckMinuteRef = useRef(-1);
-            const logsRef = useRef(logs);
-            const profilesRef = useRef(profiles);
-            useEffect(() => { logsRef.current = logs; }, [logs]);
-            useEffect(() => { profilesRef.current = profiles; }, [profiles]);
+            const logsRef = useRef(allLogs);
+            const profilesRef = useRef(allProfiles);
+            useEffect(() => { logsRef.current = allLogs; }, [allLogs]);
+            useEffect(() => { profilesRef.current = allProfiles; }, [allProfiles]);
 
             useEffect(() => {
                 const now = new Date(currentTime);
                 const currentMinute = now.getHours() * 60 + now.getMinutes();
 
-                // Only run once per minute (when seconds cross 0)
                 if (now.getSeconds() !== 0) return;
                 if (currentMinute === lastAutoCheckMinuteRef.current) return;
                 lastAutoCheckMinuteRef.current = currentMinute;
@@ -592,28 +636,27 @@
                 const runAutoCheck = async () => {
                     const liveShifts = logsRef.current.filter(l => !l.check_out);
                     for (const shift of liveShifts) {
-                        // Skip recently manually-edited shifts
                         const recentEditTime = recentEditsRef.current[shift.id];
                         if (recentEditTime && (Date.now() - new Date(recentEditTime).getTime()) < 60000) continue;
 
                         const prof = profilesRef.current.find(p => p.id === shift.employee_id);
                         if (!prof?.shift_end) continue;
 
-                       const checkIn = new Date(shift.check_in);
-const [endH, endM] = prof.shift_end.split(':').map(Number);
+                        const checkIn = new Date(shift.check_in);
+                        const [endH, endM] = prof.shift_end.split(':').map(Number);
 
-// Use local date components to avoid UTC+5 offset bug
-let autoEnd = new Date(
-    checkIn.getFullYear(),
-    checkIn.getMonth(),
-    checkIn.getDate(),
-    endH, endM, 0, 0
-);
+                        // Use local date components to avoid UTC offset bug
+                        let autoEnd = new Date(
+                            checkIn.getFullYear(),
+                            checkIn.getMonth(),
+                            checkIn.getDate(),
+                            endH, endM, 0, 0
+                        );
 
-// If shift_end (2am) is before or equal to check_in local time, roll to next day
-if (autoEnd.getTime() <= checkIn.getTime()) {
-    autoEnd.setDate(autoEnd.getDate() + 1);
-}
+                        // If shift_end (e.g. 2am) is before or equal to check_in local time, roll to next day
+                        if (autoEnd.getTime() <= checkIn.getTime()) {
+                            autoEnd.setDate(autoEnd.getDate() + 1);
+                        }
 
                         if (now >= autoEnd) {
                             const { error } = await sb.from('attendance')
@@ -634,13 +677,12 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                 return h >= 2 && h < 10;
             };
 
-            // FIX: All Supabase calls have error handling
             const refreshData = async () => {
                 const { data: p, error: pe } = await sb.from('profiles').select('*').order('full_name', { ascending: true });
                 const { data: l, error: le } = await sb.from('attendance').select('*, profiles(*)').order('check_in', { ascending: false });
                 if (!isMountedRef.current) return;
-                if (!pe) setProfiles(p || []);
-                if (!le) setLogs(l || []);
+                if (!pe) setAllProfiles(p || []);
+                if (!le) setAllLogs(l || []);
             };
 
             // --- AUTH ---
@@ -656,6 +698,17 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                         playSfx('error'); 
                         showToast('Fingerprint not recognized', 'error');
                         return; 
+                    }
+                    if (user.is_active === false) {
+                        playSfx('error');
+                        showToast('Account inactive. Contact admin.', 'error');
+                        return;
+                    }
+                    // Staff must clock in at their own branch
+                    if (getBranch(user) !== kioskBranch) {
+                        playSfx('error');
+                        showToast(`${user.full_name} belongs to ${getBranch(user)} branch`, 'error');
+                        return;
                     }
                     const { data: session } = await sb.from('attendance').select('*').eq('employee_id', user.id).is('check_out', null).single();
                     setEmployee({ ...user, currentShift: session });
@@ -689,16 +742,15 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
 
             const handleLogin = async () => {
                 playSfx('pop');
-                const { data: user, error } = await sb.from('profiles').select('*').eq('display_id', pin).single();
+                // PIN is looked up inside this device's branch only, so the same PIN can exist in both branches
+                const { data: user, error } = await sb.from('profiles').select('*').eq('display_id', pin).eq('branch', kioskBranch).single();
                 if (error || !user) {
                     playSfx('error');
                     setPin('');
-                    // FIX: Trigger shake animation
                     setPinError(true);
                     setTimeout(() => setPinError(false), 600);
                     return;
                 }
-                // FIX: Block inactive staff
                 if (user.is_active === false) {
                     playSfx('error');
                     setPin('');
@@ -713,24 +765,48 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                 playSfx('success');
             };
 
-            // FIX: Admin auth via custom modal instead of prompt()
+            // --- ADMIN PASSWORD MODAL ---
+            // adminActionRef holds whatever should happen once the correct password is entered
+            // (open the admin panel, or switch this kiosk's branch).
             const [adminAuthModal, setAdminAuthModal] = useState(false);
             const [adminPinInput, setAdminPinInput] = useState('');
             const [adminPinError, setAdminPinError] = useState(false);
+            const adminActionRef = useRef(null);
 
-            const handleAdminAccess = () => {
-                playSfx('pop');
-                if (view === 'admin') return setView('kiosk');
+            const askAdminPassword = (action) => {
+                adminActionRef.current = action;
+                // Drop focus from the button that was clicked so Enter/Space don't re-trigger it
+                if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
                 setAdminAuthModal(true);
                 setAdminPinInput('');
                 setAdminPinError(false);
             };
 
+            const handleAdminAccess = () => {
+                playSfx('pop');
+                if (view === 'admin') return setView('kiosk');
+                askAdminPassword(() => setView('admin'));
+            };
+
+            // Changing which branch a kiosk tablet belongs to needs the admin password
+            const requestKioskBranch = (b) => {
+                if (b === kioskBranch) return;
+                playSfx('pop');
+                askAdminPassword(() => {
+                    setKioskBranch(b);
+                    setEmployee(null);
+                    setPin('');
+                    showToast(`Kiosk switched to ${b}`, 'info');
+                });
+            };
+
             const submitAdminPin = () => {
                 if (adminPinInput === '75300') {
+                    const action = adminActionRef.current;
+                    adminActionRef.current = null;
                     setAdminAuthModal(false);
                     setAdminPinInput('');
-                    setView('admin');
+                    if (action) action();
                     playSfx('success');
                 } else {
                     setAdminPinError(true);
@@ -740,20 +816,76 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                 }
             };
 
+            // --- KEYBOARD SUPPORT ---
+            // Admin password: digits, Backspace, Delete (clear), Enter (submit), Esc (cancel)
+            // Confirm dialogs: Enter = confirm, Esc = cancel
+            // Kiosk login: digits, Backspace, Delete (clear), Enter (login)
+            // Other modals: Esc closes them
+            // Registered on every render so it always sees current state.
+            useEffect(() => {
+                const onKey = (e) => {
+                    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+                    // Esc closes whichever modal is open (works even while typing in a field)
+                    if (e.key === 'Escape') {
+                        if (adminAuthModal) { adminActionRef.current = null; setAdminAuthModal(false); return; }
+                        if (confirmModal) { setConfirmModal(null); return; }
+                        if (extraHoursModal) { setExtraHoursModal(null); setExtraHours(''); setExtraMinutes(''); return; }
+                        if (editLog) { setEditLog(null); return; }
+                        if (editStaff) { setEditStaff(null); return; }
+                        if (isStaffModal) { setIsStaffModal(false); return; }
+                        if (view === 'kiosk' && employee) { setEmployee(null); return; }
+                        return;
+                    }
+
+                    // Ignore other keys while typing in a real input field
+                    const tag = ((e.target && e.target.tagName) || '').toLowerCase();
+                    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+                    const isDigit = /^[0-9]$/.test(e.key);
+
+                    // 1) Admin password modal
+                    if (adminAuthModal) {
+                        if (isDigit) { e.preventDefault(); playSfx('pop'); setAdminPinInput(p => (p + e.key).slice(0, 12)); }
+                        else if (e.key === 'Backspace') { e.preventDefault(); setAdminPinInput(p => p.slice(0, -1)); }
+                        else if (e.key === 'Delete') { e.preventDefault(); setAdminPinInput(''); }
+                        else if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) submitAdminPin(); }
+                        return;
+                    }
+
+                    // 2) Confirm dialog
+                    if (confirmModal) {
+                        if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) { confirmModal.onConfirm(); setConfirmModal(null); } }
+                        return;
+                    }
+
+                    // 3) Any other modal open: leave keys alone
+                    if (extraHoursModal || editLog || editStaff || isStaffModal) return;
+
+                    // 4) Kiosk PIN login
+                    if (view === 'kiosk' && !employee && !isRestaurantClosed()) {
+                        if (isDigit) { e.preventDefault(); playSfx('pop'); setPin(p => (p + e.key).slice(0, 4)); }
+                        else if (e.key === 'Backspace') { e.preventDefault(); setPin(p => p.slice(0, -1)); setPinError(false); }
+                        else if (e.key === 'Delete') { e.preventDefault(); setPin(''); setPinError(false); }
+                        else if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat && pin.length > 0) handleLogin(); }
+                    }
+                };
+                window.addEventListener('keydown', onKey);
+                return () => window.removeEventListener('keydown', onKey);
+            });
+
             const toggleUniform = async (shiftId, currentStatus) => {
                 playSfx('pop');
                 const { error } = await sb.from('attendance').update({ uniform: !currentStatus }).eq('id', shiftId);
                 if (error) showToast('Failed to update uniform', 'error');
             };
 
-            // FIX: toggleShift has loading lock to prevent duplicate check-ins
             const toggleShift = async (type) => {
                 if (shiftLoading) return;
                 setShiftLoading(true);
                 playSfx('pop');
                 try {
                     if (type === 'in') {
-                        // Double-check: ensure no open shift already exists
                         const { data: existing } = await sb.from('attendance')
                             .select('id')
                             .eq('employee_id', employee.id)
@@ -814,7 +946,6 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                     }
                 }
 
-                // FIX: Only process active staff (is_active !== false)
                 return profiles
                     .filter(profile => profile.is_active !== false)
                     .map(profile => {
@@ -832,7 +963,6 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                             scopeSecs += Math.max(0, Math.floor((cappedEnd - start) / 1000));
                         });
 
-                        // FIX: "Work days" calculation — full day = 10h, show fractional days
                         const workDays = (scopeSecs / 36000).toFixed(2);
                         const salary = calcEarnings(scopeSecs, profile.daily_rate);
                         const lastShift = scopeLogs[0];
@@ -867,7 +997,6 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                 const currentHour = today.getHours();
                 const canShow = !isToday || (isToday && currentHour >= 2);
                 if (!canShow) return [];
-                // FIX: Only active staff counted as absentees
                 return adminProcessedData.filter(staff => !staff.hasCheckedIn);
             }, [adminProcessedData, dateMode, startDate, currentTime]);
 
@@ -885,6 +1014,7 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                 const today = new Date().toLocaleDateString('en-GB').replace(/\//g, '-');
                 let startPoint, endPoint, rangeLabel;
                 const now = new Date();
+                const branchTag = activeBranch === 'ALL' ? 'ALL-BRANCHES' : activeBranch;
 
                 if (dateMode === 'custom' && startDate && endDate) {
                     startPoint = new Date(startDate); startPoint.setHours(0, 0, 0, 0);
@@ -931,6 +1061,7 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                     return {
                         name: profile.full_name,
                         id: profile.display_id,
+                        branch: getBranch(profile),
                         status,
                         shifts: staffLogs.length,
                         hours: (totalSecs / 3600).toFixed(2),
@@ -939,19 +1070,15 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                     };
                 });
 
-                worksheets.push({ name: 'Summary', html: generateSummaryTable(summaryRows, rangeLabel, startPoint, endPoint) });
-                if (absenteesData.length > 0) worksheets.push({ name: 'ABSENTEES', html: generateAbsenteesTable(absenteesData, rangeLabel, startPoint, endPoint) });
+                const headerLabel = `${branchTag} - ${rangeLabel}`;
+                worksheets.push({ name: 'Summary', html: generateSummaryTable(summaryRows, headerLabel, startPoint, endPoint) });
+                if (absenteesData.length > 0) worksheets.push({ name: 'ABSENTEES', html: generateAbsenteesTable(absenteesData, headerLabel, startPoint, endPoint) });
 
-                // FIX: Generate daily sheets for ALL modes (day, week, month, custom)
-                // Calculate day count based on the actual date range
                 const dayCount = Math.ceil((endPoint - startPoint) / (1000 * 60 * 60 * 24));
-                
-                // Generate daily sheets for all days in the range (up to 31 days to prevent huge files)
                 const maxDays = 31;
                 const daysToGenerate = Math.min(dayCount, maxDays);
                 
                 for (let d = 0; d < daysToGenerate; d++) {
-                    // Create date for this day starting from startPoint
                     const dayStart = new Date(startPoint);
                     dayStart.setDate(dayStart.getDate() + d);
                     dayStart.setHours(0, 0, 0, 0);
@@ -959,14 +1086,11 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                     const dayEnd = new Date(dayStart);
                     dayEnd.setHours(23, 59, 59, 999);
                     
-                    // Get all logs for this specific day
                     const dayLogs = logs.filter(l => {
                         const checkIn = new Date(l.check_in);
-                        // Include if check-in falls within this day
                         return checkIn >= dayStart && checkIn <= dayEnd;
                     });
                     
-                    // Always create a daily sheet, even if empty (shows "No Records" message)
                     const dayName = dayStart.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit' });
                     worksheets.push({ 
                         name: dayName, 
@@ -979,7 +1103,7 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                 const blob = new Blob([finalHtml], { type: 'application/vnd.ms-excel' });
                 const a = document.createElement('a');
                 a.href = URL.createObjectURL(blob);
-                a.download = `OvenX_${rangeLabel}_${today}.xls`;
+                a.download = `OvenX_${branchTag}_${rangeLabel}_${today}.xls`;
                 a.click();
                 playSfx('success');
             };
@@ -987,14 +1111,13 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
             const generateSummaryTable = (rows, rangeLabel, start, end) => {
                 const totalMoney = rows.reduce((a, b) => a + parseFloat(b.salary), 0);
                 const totalHours = rows.reduce((a, b) => a + parseFloat(b.hours), 0);
-                return `<div class="header">OvenX Intelligence - ${rangeLabel} Summary</div><div class="subheader">Period: ${start.toLocaleDateString()} → ${end.toLocaleDateString()}</div><table><thead><tr><th>Employee Name</th><th>Staff ID</th><th>Status</th><th>Total Shifts</th><th>Total Hours</th><th>Total Earnings (PKR)</th></tr></thead><tbody>${rows.map(r => `<tr class="${r.status==='Present'?'present':r.status==='Closed'?'closed':'absent'}"><td>${r.name}</td><td>${r.id}</td><td>${r.status}</td><td>${r.shifts}</td><td>${r.hours}h</td><td class="money">Rs. ${parseFloat(r.salary).toLocaleString(undefined,{minimumFractionDigits:2})}</td></tr>`).join('')}</tbody><tfoot><tr style="background:#8b0000;color:white;font-weight:bold"><td colspan="4" style="text-align:right">TOTALS:</td><td>${totalHours.toFixed(2)}h</td><td>Rs. ${totalMoney.toLocaleString(undefined,{minimumFractionDigits:2})}</td></tr></tfoot></table>`;
+                return `<div class="header">OvenX Intelligence - ${rangeLabel} Summary</div><div class="subheader">Period: ${start.toLocaleDateString()} → ${end.toLocaleDateString()}</div><table><thead><tr><th>Employee Name</th><th>Staff ID</th><th>Branch</th><th>Status</th><th>Total Shifts</th><th>Total Hours</th><th>Total Earnings (PKR)</th></tr></thead><tbody>${rows.map(r => `<tr class="${r.status==='Present'?'present':r.status==='Closed'?'closed':'absent'}"><td>${r.name}</td><td>${r.id}</td><td>${r.branch}</td><td>${r.status}</td><td>${r.shifts}</td><td>${r.hours}h</td><td class="money">Rs. ${parseFloat(r.salary).toLocaleString(undefined,{minimumFractionDigits:2})}</td></tr>`).join('')}</tbody><tfoot><tr style="background:#8b0000;color:white;font-weight:bold"><td colspan="5" style="text-align:right">TOTALS:</td><td>${totalHours.toFixed(2)}h</td><td>Rs. ${totalMoney.toLocaleString(undefined,{minimumFractionDigits:2})}</td></tr></tfoot></table>`;
             };
 
             const generateAbsenteesTable = (absentees, rangeLabel, start, end) => {
-                return `<div class="header" style="color:#dc2626">⚠️ ABSENTEE REPORT - ${rangeLabel}</div><div class="subheader">Period: ${start.toLocaleDateString()} → ${end.toLocaleDateString()}</div><table><thead><tr style="background:#dc2626"><th>#</th><th>Employee Name</th><th>Staff ID</th><th>Scheduled Shift</th><th>Status</th></tr></thead><tbody>${absentees.map((s, i) => `<tr class="absent"><td>${i+1}</td><td>${s.full_name}</td><td>${s.display_id}</td><td>${s.shift_start||'N/A'} - ${s.shift_end||'N/A'}</td><td>ABSENT</td></tr>`).join('')}</tbody><tfoot><tr style="background:#dc2626;color:white;font-weight:bold"><td colspan="5" style="text-align:center">TOTAL ABSENT: ${absentees.length}</td></tr></tfoot></table>`;
+                return `<div class="header" style="color:#dc2626">⚠️ ABSENTEE REPORT - ${rangeLabel}</div><div class="subheader">Period: ${start.toLocaleDateString()} → ${end.toLocaleDateString()}</div><table><thead><tr style="background:#dc2626"><th>#</th><th>Employee Name</th><th>Staff ID</th><th>Branch</th><th>Scheduled Shift</th><th>Status</th></tr></thead><tbody>${absentees.map((s, i) => `<tr class="absent"><td>${i+1}</td><td>${s.full_name}</td><td>${s.display_id}</td><td>${getBranch(s)}</td><td>${s.shift_start||'N/A'} - ${s.shift_end||'N/A'}</td><td>ABSENT</td></tr>`).join('')}</tbody><tfoot><tr style="background:#dc2626;color:white;font-weight:bold"><td colspan="6" style="text-align:center">TOTAL ABSENT: ${absentees.length}</td></tr></tfoot></table>`;
             };
 
-            // FIX: Improved daily table generation with better empty state handling
             const generateDailyTable = (dayLogs, dayName, dayDate, profiles) => {
                 const dateStr = dayDate.toLocaleDateString('en-GB', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
                 
@@ -1002,18 +1125,17 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                     return `<div class="header">Daily Detail - ${dayName}</div><div class="subheader">${dateStr}</div><div class="no-data">No attendance records for this day</div>`;
                 }
                 
-                // Sort logs by check-in time
                 const sortedLogs = [...dayLogs].sort((a, b) => new Date(a.check_in) - new Date(b.check_in));
                 
-                return `<div class="header">Daily Detail - ${dayName}</div><div class="subheader">${dateStr}</div><table><thead><tr><th>Employee</th><th>Check-In</th><th>Check-Out</th><th>Duration</th><th>Uniform</th><th>Earnings (PKR)</th></tr></thead><tbody>${sortedLogs.map(log => { 
+                return `<div class="header">Daily Detail - ${dayName}</div><div class="subheader">${dateStr}</div><table><thead><tr><th>Employee</th><th>Branch</th><th>Check-In</th><th>Check-Out</th><th>Duration</th><th>Uniform</th><th>Earnings (PKR)</th></tr></thead><tbody>${sortedLogs.map(log => { 
                     const profile = profiles.find(p => p.id === log.employee_id); 
                     const start = new Date(log.check_in); 
                     const end = log.check_out ? new Date(log.check_out) : null; 
                     const duration = end ? Math.max(0, (end - start) / 3600000).toFixed(2) : 'LIVE'; 
                     const earnings = end ? (((end - start) / 36000000) * (profile?.daily_rate || 0)).toFixed(2) : '0.00'; 
                     const statusClass = end ? 'closed' : 'present';
-                    return `<tr class="${statusClass}"><td><strong>${profile?.full_name || 'Unknown'}</strong><br><small style="color:#666">ID: ${profile?.display_id || 'N/A'}</small></td><td>${start.toLocaleTimeString()}</td><td>${end ? end.toLocaleTimeString() : '<span style="color:#10b981;font-weight:bold">LIVE</span>'}</td><td>${duration}h</td><td>${log.uniform ? '<span style="color:#10b981">✓ ON</span>' : '<span style="color:#ef4444">✗ OFF</span>'}</td><td class="money">Rs. ${parseFloat(earnings).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td></tr>`; 
-                }).join('')}</tbody><tfoot><tr style="background:#f37021;color:white;font-weight:bold"><td colspan="3" style="text-align:right">Daily Totals:</td><td>${sortedLogs.reduce((sum, log) => {
+                    return `<tr class="${statusClass}"><td><strong>${profile?.full_name || 'Unknown'}</strong><br><small style="color:#666">ID: ${profile?.display_id || 'N/A'}</small></td><td>${getBranch(profile)}</td><td>${start.toLocaleTimeString()}</td><td>${end ? end.toLocaleTimeString() : '<span style="color:#10b981;font-weight:bold">LIVE</span>'}</td><td>${duration}h</td><td>${log.uniform ? '<span style="color:#10b981">✓ ON</span>' : '<span style="color:#ef4444">✗ OFF</span>'}</td><td class="money">Rs. ${parseFloat(earnings).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td></tr>`; 
+                }).join('')}</tbody><tfoot><tr style="background:#f37021;color:white;font-weight:bold"><td colspan="4" style="text-align:right">Daily Totals:</td><td>${sortedLogs.reduce((sum, log) => {
                     const start = new Date(log.check_in);
                     const end = log.check_out ? new Date(log.check_out) : new Date();
                     return sum + Math.max(0, (end - start) / 3600000);
@@ -1023,10 +1145,6 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                     const end = log.check_out ? new Date(log.check_out) : new Date();
                     return sum + (Math.max(0, (end - start) / 36000000) * (profile?.daily_rate || 0));
                 }, 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td></tr></tfoot></table>`;
-            };
-
-            const generateAllTimeTable = (logs, scope, profiles) => {
-                return `<div class="header">Complete Shift Records - ${scope.toUpperCase()} View</div><table><thead><tr><th>Date</th><th>Employee</th><th>Check-In</th><th>Check-Out</th><th>Hours</th><th>Status</th><th>Earnings (PKR)</th></tr></thead><tbody>${logs.map(log => { const profile = profiles.find(p => p.id === log.employee_id); const start = new Date(log.check_in); const end = log.check_out ? new Date(log.check_out) : null; const hours = end ? Math.max(0, (end - start) / 3600000).toFixed(2) : Math.max(0, (Date.now() - start) / 3600000).toFixed(2); const earnings = end ? (((end - start) / 36000000) * (profile?.daily_rate || 0)).toFixed(2) : (((Date.now() - start) / 36000000) * (profile?.daily_rate || 0)).toFixed(2); return `<tr><td>${start.toLocaleDateString()}</td><td>${profile?.full_name || 'Unknown'}</td><td>${start.toLocaleTimeString()}</td><td>${end ? end.toLocaleTimeString() : 'ONGOING'}</td><td>${hours}h</td><td>${end ? 'CLOSED' : 'LIVE'}</td><td class="money">Rs. ${parseFloat(earnings).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td></tr>`; }).join('')}</tbody></table>`;
             };
 
             const filteredArchives = useMemo(() => {
@@ -1042,6 +1160,14 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                     return { ...log, diff, earned };
                 });
             }, [logs, search, currentTime]);
+
+            const openRegisterModal = () => {
+                setNewStaff({
+                    name: '', id: '', rate: '', shift_start: '', shift_end: '',
+                    branch: adminBranch === 'ALL' ? DEFAULT_BRANCH : adminBranch
+                });
+                setIsStaffModal(true);
+            };
 
             // =================== RENDER ===================
             return (
@@ -1059,12 +1185,13 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                         />
                     )}
 
-                    {/* ADMIN AUTH MODAL — replaces prompt() */}
+                    {/* ADMIN AUTH MODAL */}
                     {adminAuthModal && (
                         <div className="fixed inset-0 bg-black/90 backdrop-blur-xl z-[300] flex items-center justify-center p-6 animate-fade">
                             <div className="bg-white rounded-[3rem] p-12 max-w-sm w-full shadow-2xl border-4 border-[#f37021]">
                                 <h3 className="text-2xl font-black text-[#8b0000] uppercase mb-2 text-center">Admin Access</h3>
-                                <p className="text-slate-400 text-xs font-bold uppercase tracking-widest text-center mb-8">Enter admin password</p>
+                                <p className="text-slate-400 text-xs font-bold uppercase tracking-widest text-center mb-2">Enter admin password</p>
+                                <p className="text-slate-300 text-[9px] font-bold uppercase tracking-widest text-center mb-6">Type on keyboard · Enter to submit · Esc to cancel</p>
                                 <div className={`bg-slate-50 border-2 rounded-[2rem] p-5 mb-6 text-center text-3xl font-mono font-black tracking-[0.5em] transition-all ${adminPinError ? 'border-red-500 bg-red-50 pin-shake' : 'border-slate-200'}`}>
                                     {adminPinInput.replace(/./g, '●') || <span className="text-slate-200 text-base font-bold uppercase tracking-widest">Enter password</span>}
                                 </div>
@@ -1076,16 +1203,33 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                                     <button onClick={() => setAdminPinInput(p => p + '0')} className="h-14 rounded-2xl bg-slate-50 border border-slate-200 font-black text-xl">0</button>
                                     <button onClick={submitAdminPin} className="h-14 rounded-2xl bg-[#f37021] text-white font-black text-sm btn-3d shadow-[0_4px_0_#b34e12]">ENTER</button>
                                 </div>
-                                <button onClick={() => setAdminAuthModal(false)} className="w-full text-slate-400 text-xs font-bold uppercase tracking-widest mt-2">Cancel</button>
+                                <button onClick={() => { adminActionRef.current = null; setAdminAuthModal(false); }} className="w-full text-slate-400 text-xs font-bold uppercase tracking-widest mt-2">Cancel</button>
                             </div>
                         </div>
                     )}
 
                     {/* NAV */}
                     <nav className="h-20 bg-[#8b0000] border-b-[6px] border-[#f37021] px-8 flex justify-between items-center shrink-0 z-[100] relative">
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-4">
                             <p className="text-white font-black text-3xl tracking-tighter leading-none uppercase">OVEN <span className="text-[#f37021]">X</span></p>
+                            <span className="hidden sm:flex items-center gap-1.5 bg-white/15 text-white px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest">
+                                <Icons.mapPin className="w-3 h-3" /> {branchLabel}
+                            </span>
                         </div>
+
+                        {/* Admin branch switcher */}
+                        {view === 'admin' && (
+                            <div className="flex items-center gap-1 bg-black/20 p-1 rounded-2xl">
+                                {[...BRANCHES, 'ALL'].map(b => (
+                                    <button key={b}
+                                        onClick={() => { playSfx('pop'); setAdminBranch(b); }}
+                                        className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${adminBranch === b ? 'bg-[#f37021] text-white shadow-md' : 'text-white/60 hover:text-white'}`}>
+                                        {b === 'ALL' ? 'All' : b}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
                         <div className="flex items-center gap-8 text-white">
                             <div className="text-right hidden md:block uppercase font-black">
                                 <p className="text-[10px] tracking-widest opacity-60">System Time</p>
@@ -1106,6 +1250,19 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                                         <div className="absolute -top-20 -right-20 w-40 h-40 bg-[#f37021]/20 rounded-full blur-3xl"></div>
                                         <div className="absolute -bottom-20 -left-20 w-40 h-40 bg-[#8b0000]/10 rounded-full blur-3xl"></div>
 
+                                        {/* BRANCH SELECTOR (kiosk) */}
+                                        <div className="relative z-10 mb-6">
+                                            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl">
+                                                {BRANCHES.map(b => (
+                                                    <button key={b} onClick={() => requestKioskBranch(b)}
+                                                        className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all ${kioskBranch === b ? 'bg-[#f37021] text-white shadow-md' : 'text-slate-400 hover:text-slate-600'}`}>
+                                                        <Icons.mapPin className="w-3 h-3" /> {b}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            <p className="text-center text-[9px] text-slate-300 font-bold uppercase tracking-widest mt-2">Changing branch needs admin password</p>
+                                        </div>
+
                                         {isRestaurantClosed() ? (
                                             <div className="relative z-10 bg-red-50 border-4 border-red-200 rounded-[2.5rem] p-8 mb-6">
                                                 <div className="text-6xl mb-4">🌙</div>
@@ -1117,17 +1274,17 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                                         ) : (
                                             <React.Fragment>
                                                 <div className="relative z-10 text-center mb-8">
+                                                    <p className="text-[9px] text-slate-300 font-bold uppercase tracking-widest mb-3">Keyboard: type PIN · Enter to login · Del to clear</p>
                                                     <div className="inline-flex items-center justify-center w-20 h-20 mb-4 rounded-3xl bg-gradient-to-br from-[#f37021] to-[#b34e12] shadow-[0_10px_40px_rgba(243,112,33,0.4)] btn-3d">
                                                         <Icons.fingerprint className="w-10 h-10 text-white" />
                                                     </div>
                                                     <h1 className="text-3xl font-black text-[#8b0000] uppercase tracking-tighter">STAFF LOGIN</h1>
-                                                    <p className="text-slate-400 text-xs font-bold uppercase tracking-[0.3em] mt-2">Secure Access Portal</p>
+                                                    <p className="text-slate-400 text-xs font-bold uppercase tracking-[0.3em] mt-2">{kioskBranch} Branch</p>
                                                 </div>
 
-                                                {/* FIX: PIN display with shake + red error state */}
                                                 <div className="relative z-10 mb-8">
                                                     <div className={`border-2 rounded-3xl p-6 shadow-[inset_0_4px_20px_rgba(0,0,0,0.05),0_8px_30px_rgba(0,0,0,0.08)] transition-all duration-200 ${pinError ? 'bg-red-50 border-red-400 pin-shake' : 'bg-gradient-to-b from-slate-50 to-white border-slate-100'}`}>
-                                                                                                                <div className="flex justify-center items-center gap-4 h-12">
+                                                        <div className="flex justify-center items-center gap-4 h-12">
                                                             {[0,1,2,3].map((i) => (
                                                                 <div key={i} className="w-12 h-12 flex items-center justify-center">
                                                                     {pin.length > i ? (
@@ -1193,7 +1350,7 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                                         <div className="absolute top-0 left-0 w-full h-full bg-gradient-to-br from-orange-50/50 via-white to-red-50/50 pointer-events-none"></div>
                                         <div className="relative z-10">
                                             <h2 className="text-5xl font-black text-[#8b0000] tracking-tighter uppercase">{employee.full_name}</h2>
-                                            <p className="text-slate-400 font-bold uppercase text-[10px] mt-4 mb-10 tracking-widest">ID: {employee.display_id}</p>
+                                            <p className="text-slate-400 font-bold uppercase text-[10px] mt-4 mb-10 tracking-widest">ID: {employee.display_id} · {getBranch(employee)}</p>
                                             <div className="grid grid-cols-2 gap-5 mb-8 text-left uppercase">
                                                 <div className="bg-slate-50 p-6 rounded-[2.5rem] border-2 border-white">
                                                     <p className="text-[10px] font-black text-slate-400 uppercase">Period Earnings</p>
@@ -1235,7 +1392,10 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                                     {adminTab === 'overview' && (
                                         <div className="animate-fade uppercase font-black">
                                             <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-10 gap-4">
-                                                <h2 className="text-4xl font-black tracking-tighter text-[#8b0000] uppercase">Intelligence Summary</h2>
+                                                <div>
+                                                    <h2 className="text-4xl font-black tracking-tighter text-[#8b0000] uppercase">Intelligence Summary</h2>
+                                                    <p className="text-[11px] text-slate-400 font-black tracking-widest mt-2 flex items-center gap-1.5"><Icons.mapPin className="w-3 h-3" /> {branchLabel}</p>
+                                                </div>
                                                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 bg-white p-3 rounded-2xl border shadow-sm uppercase">
                                                     <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
                                                         <button onClick={() => setDateMode('rolling')} className={`px-4 py-2 rounded-lg text-[10px] font-black uppercase transition-all ${dateMode==='rolling'?'bg-white text-[#f37021] shadow-sm':'text-slate-400 hover:text-slate-600'}`}>Rolling</button>
@@ -1338,6 +1498,7 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                                                                                     <td className="px-10 py-7 text-base flex items-center gap-3 uppercase font-black text-red-900">
                                                                                         <div className="w-10 h-10 bg-red-100 text-red-600 rounded-2xl flex items-center justify-center text-xs">{staff.full_name.split(' ').map(n => n[0]).join('').slice(0,2)}</div>
                                                                                         {staff.full_name}
+                                                                                        {activeBranch === 'ALL' && <BranchBadge branch={getBranch(staff)} />}
                                                                                     </td>
                                                                                     <td className="px-10 py-7 font-mono text-[#f37021] text-center tracking-[0.2em] font-black">{staff.display_id}</td>
                                                                                     <td className="px-10 py-7 text-center font-mono text-slate-600">{staff.shift_start||'--:--'} → {staff.shift_end||'--:--'}</td>
@@ -1384,6 +1545,7 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                                                                         <td className="px-10 py-7 text-base flex items-center gap-3 uppercase font-black">
                                                                             {r.isActive && <div className="w-2 h-2 bg-emerald-500 rounded-full live-dot"></div>}
                                                                             {r.full_name}
+                                                                            {activeBranch === 'ALL' && <BranchBadge branch={getBranch(r)} />}
                                                                         </td>
                                                                         <td className="px-10 py-7 uppercase">
                                                                             <div className="flex items-center gap-3">
@@ -1394,7 +1556,6 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                                                                             </div>
                                                                         </td>
                                                                         <td className="px-10 py-7 text-center font-black">
-                                                                            {/* FIX: Show "Day 2" badge if over 10h worked (overnight shift) */}
                                                                             <span>{r.workDays}</span>
                                                                             {parseFloat(r.workDays) > 1.0 && <span className="ml-2 px-2 py-1 bg-purple-100 text-purple-600 rounded-lg text-[8px] font-black">2-DAY</span>}
                                                                         </td>
@@ -1412,18 +1573,22 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                                     {adminTab === 'staff' && (
                                         <div className="animate-fade font-black uppercase">
                                             <div className="flex justify-between items-center mb-12">
-                                                <h2 className="text-4xl font-black tracking-tighter text-[#8b0000] uppercase">Staff Management</h2>
-                                                <button onClick={() => setIsStaffModal(true)} className="bg-[#f37021] text-white px-8 py-4 rounded-[2rem] font-black btn-3d shadow-[0_5px_0px_#b34e12] tracking-widest">+ REGISTER STAFF</button>
+                                                <div>
+                                                    <h2 className="text-4xl font-black tracking-tighter text-[#8b0000] uppercase">Staff Management</h2>
+                                                    <p className="text-[11px] text-slate-400 font-black tracking-widest mt-2 flex items-center gap-1.5"><Icons.mapPin className="w-3 h-3" /> {branchLabel}</p>
+                                                </div>
+                                                <button onClick={openRegisterModal} className="bg-[#f37021] text-white px-8 py-4 rounded-[2rem] font-black btn-3d shadow-[0_5px_0px_#b34e12] tracking-widest">+ REGISTER STAFF</button>
                                             </div>
                                             <div className="bg-white rounded-[3rem] border shadow-2xl overflow-hidden text-[11px]">
                                                 <table className="w-full text-left uppercase">
                                                     <thead className="bg-slate-50 text-[10px] font-black text-slate-400 uppercase border-b">
-                                                        <tr><th className="px-10 py-6">Member</th><th className="px-10 py-6 text-center">PIN ID</th><th className="px-10 py-6 text-center">Shift Schedule</th><th className="px-10 py-6 text-center">Status</th><th className="px-10 py-6 text-right">Actions</th></tr>
+                                                        <tr><th className="px-10 py-6">Member</th><th className="px-10 py-6 text-center">Branch</th><th className="px-10 py-6 text-center">PIN ID</th><th className="px-10 py-6 text-center">Shift Schedule</th><th className="px-10 py-6 text-center">Status</th><th className="px-10 py-6 text-right">Actions</th></tr>
                                                     </thead>
                                                     <tbody className="divide-y font-black">
                                                         {profiles.map(p => (
                                                             <tr key={p.id} className={p.is_active === false ? 'opacity-50 bg-slate-50' : ''}>
                                                                 <td className="px-10 py-6 text-base text-slate-900 font-black">{p.full_name}</td>
+                                                                <td className="px-10 py-6 text-center"><BranchBadge branch={getBranch(p)} /></td>
                                                                 <td className="px-10 py-6 font-mono text-[#f37021] text-center tracking-[0.4em] font-black">{p.display_id}</td>
                                                                 <td className="px-10 py-6 text-center font-mono font-black">{p.shift_start||'--:--'} → {p.shift_end||'--:--'}</td>
                                                                 <td className="px-10 py-6 text-center">
@@ -1432,9 +1597,8 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                                                                     </span>
                                                                 </td>
                                                                 <td className="px-10 py-6 text-right flex justify-end gap-3 font-black">
-                                                                    <button onClick={() => setEditStaff(p)} className="p-4 bg-slate-50 text-slate-600 rounded-2xl btn-3d shadow-sm border"><Icons.edit className="w-5 h-5" /></button>
+                                                                    <button onClick={() => setEditStaff({ ...p, branch: getBranch(p) })} className="p-4 bg-slate-50 text-slate-600 rounded-2xl btn-3d shadow-sm border"><Icons.edit className="w-5 h-5" /></button>
                                                                     <button onClick={() => handleRegisterFinger(p)} className={`p-4 rounded-2xl btn-3d shadow-sm border ${p.fingerprint_id ? 'bg-emerald-500 text-white shadow-[0_4px_0px_#065f46]' : 'bg-slate-50 text-slate-400'}`}><Icons.fingerprint className="w-5 h-5" /></button>
-                                                                    {/* FIX: Toggle active instead of delete (soft delete) */}
                                                                     <button
                                                                         onClick={() => setConfirmModal({
                                                                             message: p.is_active === false ? `Reactivate ${p.full_name}?` : `Deactivate ${p.full_name}?`,
@@ -1459,7 +1623,10 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                                     {adminTab === 'logs' && (
                                         <div className="animate-fade uppercase font-black">
                                             <div className="flex flex-col lg:flex-row justify-between items-start lg:items-end mb-12 gap-6">
-                                                <h2 className="text-4xl font-black tracking-tighter text-[#8b0000] uppercase leading-none">Archives</h2>
+                                                <div>
+                                                    <h2 className="text-4xl font-black tracking-tighter text-[#8b0000] uppercase leading-none">Archives</h2>
+                                                    <p className="text-[11px] text-slate-400 font-black tracking-widest mt-3 flex items-center gap-1.5"><Icons.mapPin className="w-3 h-3" /> {branchLabel}</p>
+                                                </div>
                                                 <input placeholder="Search records..." value={search} onChange={e => setSearch(e.target.value)}
                                                     className="pl-6 py-3 bg-white rounded-2xl text-xs font-black outline-none border focus:border-[#f37021] shadow-sm w-full lg:w-64 uppercase" />
                                             </div>
@@ -1471,14 +1638,19 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                                                     <tbody className="divide-y text-slate-800">
                                                         {filteredArchives.map((l, i) => (
                                                             <tr key={i} className="hover:bg-slate-50 font-bold uppercase">
-                                                                <td className="px-8 py-6 uppercase font-black"><p className="font-black text-slate-900 leading-none">{l.profiles?.full_name}</p>{l.note && <p className="text-[9px] text-amber-500 mt-1">{l.note}</p>}</td>
+                                                                <td className="px-8 py-6 uppercase font-black">
+                                                                    <div className="flex items-center gap-2">
+                                                                        <p className="font-black text-slate-900 leading-none">{l.profiles?.full_name}</p>
+                                                                        <BranchBadge branch={getBranch(l.profiles)} />
+                                                                    </div>
+                                                                    {l.note && <p className="text-[9px] text-amber-500 mt-1">{l.note}</p>}
+                                                                </td>
                                                                 <td className="px-8 py-6 font-mono text-[11px] font-black">
                                                                     <div className="text-emerald-600">IN: {new Date(l.check_in).toLocaleString()}</div>
                                                                     <div className={l.check_out ? 'text-red-800' : 'text-indigo-600'}>OUT: {l.check_out ? new Date(l.check_out).toLocaleString() : 'LIVE'}</div>
                                                                 </td>
                                                                 <td className="px-8 py-6 text-center text-[#f37021] font-black">Rs. {l.earned}</td>
                                                                 <td className="px-8 py-6 text-right flex justify-end gap-2 uppercase">
-                                                                    {/* Add extra hours to this specific shift */}
                                                                     <button onClick={() => { setExtraHoursModal(l); setExtraHours(''); setExtraMinutes(''); }} className="p-3 bg-amber-50 text-amber-600 rounded-2xl btn-3d shadow-sm border border-amber-200" title="Add Extra Hours"><Icons.plus className="w-4 h-4" /></button>
                                                                     <button onClick={() => setEditLog(l)} className="p-3 bg-slate-50 rounded-2xl btn-3d shadow-sm border"><Icons.edit3 className="w-4 h-4" /></button>
                                                                     <button
@@ -1512,6 +1684,15 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                             <div className="glass-bubble p-12 rounded-[4rem] w-full max-w-md shadow-2xl">
                                 <h3 className="text-3xl font-black mb-8 text-[#8b0000] uppercase">Register Staff</h3>
                                 <div className="space-y-6 text-left">
+                                    <div className="space-y-1">
+                                        <label className="text-[9px] ml-4 font-black text-slate-400">BRANCH</label>
+                                        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-[2rem]">
+                                            {BRANCHES.map(b => (
+                                                <button key={b} type="button" onClick={() => setNewStaff({...newStaff, branch: b})}
+                                                    className={`flex-1 py-4 rounded-[1.7rem] text-xs font-black uppercase tracking-widest transition-all ${newStaff.branch === b ? 'bg-[#f37021] text-white shadow-md' : 'text-slate-400 hover:text-slate-600'}`}>{b}</button>
+                                            ))}
+                                        </div>
+                                    </div>
                                     <div className="space-y-1"><label className="text-[9px] ml-4 font-black text-slate-400">LEGAL NAME</label><input placeholder="Staff Full Name" className="w-full p-6 bg-slate-50 border-2 rounded-[2rem] font-black outline-none border-slate-100 focus:border-[#f37021]" value={newStaff.name} onChange={e => setNewStaff({...newStaff, name: e.target.value})} /></div>
                                     <div className="space-y-1"><label className="text-[9px] ml-4 font-black text-slate-400">PIN ID</label><input placeholder="Numeric ID (4 digits)" maxLength={4} className="w-full p-6 bg-slate-50 border-2 rounded-[2rem] font-mono font-black outline-none border-slate-100 focus:border-[#f37021]" value={newStaff.id} onChange={e => setNewStaff({...newStaff, id: e.target.value})} /></div>
                                     <div className="space-y-1"><label className="text-[9px] ml-4 font-black text-slate-400">PAYOUT RATE (10H)</label><input placeholder="PKR Value (for a full 10h shift)" type="number" className="w-full p-6 bg-slate-50 border-2 rounded-[2rem] font-black outline-none border-slate-100 focus:border-[#f37021]" value={newStaff.rate} onChange={e => setNewStaff({...newStaff, rate: e.target.value})} /></div>
@@ -1524,12 +1705,17 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                                         <button onClick={() => setIsStaffModal(false)} className="flex-1 text-slate-400 uppercase text-xs uppercase tracking-widest">Cancel</button>
                                         <button onClick={async () => {
                                             if (!newStaff.name || !newStaff.id || !newStaff.rate) { showToast('Fill all required fields', 'error'); return; }
-                                            const { error } = await sb.from('profiles').insert([{ full_name: newStaff.name, display_id: newStaff.id, daily_rate: newStaff.rate, shift_start: newStaff.shift_start, shift_end: newStaff.shift_end, is_active: true }]);
+                                            // Same PIN is allowed in different branches, but not twice inside one branch
+                                            if (allProfiles.some(p => p.display_id === newStaff.id && getBranch(p) === newStaff.branch)) {
+                                                showToast(`PIN ${newStaff.id} is already used in ${newStaff.branch}`, 'error'); return;
+                                            }
+                                            const { error } = await sb.from('profiles').insert([{ full_name: newStaff.name, display_id: newStaff.id, daily_rate: newStaff.rate, shift_start: newStaff.shift_start, shift_end: newStaff.shift_end, is_active: true, branch: newStaff.branch }]);
                                             if (error) { showToast('Failed to register: ' + error.message, 'error'); return; }
                                             refreshData();
                                             setIsStaffModal(false);
-                                            setNewStaff({ name: '', id: '', rate: '', shift_start: '', shift_end: '' });
-                                            showToast(`${newStaff.name} registered!`, 'success');
+                                            const savedName = newStaff.name, savedBranch = newStaff.branch;
+                                            setNewStaff({ name: '', id: '', rate: '', shift_start: '', shift_end: '', branch: DEFAULT_BRANCH });
+                                            showToast(`${savedName} registered in ${savedBranch}!`, 'success');
                                             playSfx('success');
                                         }} className="flex-1 py-6 bg-[#f37021] text-white font-black rounded-[2rem] btn-3d shadow-[0_6px_0_#b34e12] uppercase text-xs tracking-widest">Activate</button>
                                     </div>
@@ -1544,6 +1730,15 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                             <div className="glass-bubble p-12 rounded-[4rem] w-full max-w-md shadow-2xl">
                                 <h3 className="text-3xl font-black mb-8 text-[#8b0000] uppercase">Update Profile</h3>
                                 <div className="space-y-6 text-left font-black">
+                                    <div className="space-y-1">
+                                        <label className="text-[9px] ml-4 text-slate-400">BRANCH</label>
+                                        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-[2rem]">
+                                            {BRANCHES.map(b => (
+                                                <button key={b} type="button" onClick={() => setEditStaff({...editStaff, branch: b})}
+                                                    className={`flex-1 py-4 rounded-[1.7rem] text-xs font-black uppercase tracking-widest transition-all ${editStaff.branch === b ? 'bg-[#f37021] text-white shadow-md' : 'text-slate-400 hover:text-slate-600'}`}>{b}</button>
+                                            ))}
+                                        </div>
+                                    </div>
                                     <div className="space-y-1"><label className="text-[9px] ml-4 text-slate-400">FULL NAME</label><input className="w-full p-6 bg-slate-50 border-2 rounded-[2rem] font-black outline-none" value={editStaff.full_name} onChange={e => setEditStaff({...editStaff, full_name: e.target.value})} /></div>
                                     <div className="space-y-1"><label className="text-[9px] ml-4 text-slate-400">PAYOUT RATE (10H PKR)</label><input type="number" className="w-full p-6 bg-slate-50 border-2 rounded-[2rem] font-black outline-none" value={editStaff.daily_rate || ''} onChange={e => setEditStaff({...editStaff, daily_rate: e.target.value})} /></div>
                                     <div className="grid grid-cols-2 gap-4">
@@ -1553,11 +1748,18 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                                     <div className="flex gap-4 pt-6 font-black">
                                         <button onClick={() => setEditStaff(null)} className="flex-1 text-slate-400 uppercase text-xs">Cancel</button>
                                         <button onClick={async () => {
-                                            const { error } = await sb.from('profiles').update({ full_name: editStaff.full_name, shift_start: editStaff.shift_start, shift_end: editStaff.shift_end, daily_rate: editStaff.daily_rate }).eq('id', editStaff.id);
+                                            const original = allProfiles.find(p => p.id === editStaff.id);
+                                            // Block moving someone into a branch that already uses their PIN
+                                            if (allProfiles.some(p => p.id !== editStaff.id && p.display_id === editStaff.display_id && getBranch(p) === editStaff.branch)) {
+                                                showToast(`PIN ${editStaff.display_id} is already used in ${editStaff.branch}`, 'error'); return;
+                                            }
+                                            const { error } = await sb.from('profiles').update({ full_name: editStaff.full_name, shift_start: editStaff.shift_start, shift_end: editStaff.shift_end, daily_rate: editStaff.daily_rate, branch: editStaff.branch }).eq('id', editStaff.id);
                                             if (error) { showToast('Failed to update profile', 'error'); return; }
+                                            const moved = original && getBranch(original) !== editStaff.branch;
                                             setEditStaff(null);
-                                            showToast('Profile updated', 'success');
+                                            showToast(moved ? 'Profile updated — staff moved to another branch' : 'Profile updated', 'success');
                                             playSfx('success');
+                                            refreshData();
                                         }} className="flex-1 py-6 bg-indigo-600 text-white font-black rounded-[2rem] btn-3d shadow-[0_6px_0_#3730a3] uppercase text-xs">Save Changes</button>
                                     </div>
                                 </div>
@@ -1565,13 +1767,11 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                         </div>
                     )}
 
-                    {/* EXTRA HOURS MODAL — extends checkout of a specific log record */}
+                    {/* EXTRA HOURS MODAL */}
                     {extraHoursModal && (() => {
-                        // extraHoursModal is a log record (has check_in, check_out, profiles)
                         const log = extraHoursModal;
                         const staffName = log.profiles?.full_name || 'Unknown';
                         const dailyRate = log.profiles?.daily_rate || 0;
-                        // Current checkout: if live use now, else use recorded checkout
                         const currentCheckout = log.check_out ? new Date(log.check_out) : new Date();
                         const extraSecs = ((parseFloat(extraHours)||0)*3600) + ((parseFloat(extraMinutes)||0)*60);
                         const newCheckout = extraSecs > 0 ? new Date(currentCheckout.getTime() + extraSecs*1000) : null;
@@ -1617,7 +1817,6 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                                                         .update({ check_out: newCheckout.toISOString() })
                                                         .eq('id', log.id);
                                                     if (error) { showToast('Failed to add extra hours', 'error'); return; }
-                                                    // Mark as recently edited so auto-checkout doesn't override
                                                     recentEditsRef.current[log.id] = new Date().toISOString();
                                                     showToast(`Extra hours added for ${staffName}`, 'success');
                                                     playSfx('success');
@@ -1663,7 +1862,6 @@ if (autoEnd.getTime() <= checkIn.getTime()) {
                                         <button onClick={async () => {
                                             const { error } = await sb.from('attendance').update({ check_in: editLog.check_in, check_out: editLog.check_out }).eq('id', editLog.id);
                                             if (error) { showToast('Failed to update record', 'error'); return; }
-                                            // Mark as recently edited so auto-checkout doesn't override
                                             recentEditsRef.current[editLog.id] = new Date().toISOString();
                                             setEditLog(null);
                                             showToast('Record updated', 'success');
