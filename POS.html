@@ -13346,7 +13346,7 @@ function dashHTML() {
   const lastItems = lastC ? _stk.closingItems.filter(i => i.closing_id === lastC.id && i.counted) : [];
   const varItems = lastItems.filter(i => Math.abs(N(i.variance)) > 0.0005)
     .sort((a, b) => Math.abs(N(b.variancecost)) - Math.abs(N(a.variancecost)));
-  const diffCost = lastItems.reduce((s, i) => s - N(i.variance) * N(i.costperunit), 0);
+  const diffCost = lastItems.reduce((s, i) => s + Math.max(0, -N(i.variance) * N(i.costperunit)), 0);
   const row = (name, right, sub, c) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 10px;border-left:3px solid ${c};background:#242830;border-radius:8px;margin-bottom:6px;">
     <div><div style="font-weight:700;font-size:13px;">${E(name)}</div><div style="font-size:11px;color:#9aa0b0;">${sub}</div></div><div style="text-align:right;font-size:12px;font-weight:700;">${right}</div></div>`;
   const more = (arr, n) => arr.length > n ? `<div style="font-size:11px;color:#555d70;">+${arr.length - n} more</div>` : '';
@@ -13744,7 +13744,7 @@ window.stkCloseCalc = function (el) {
   let tot = 0;
   document.querySelectorAll('#astock-body tr[data-id]').forEach(r => {
     const p = r.querySelector('.stk-cph').value; if (p === '') return;
-    tot += (N(r.querySelector('.stk-co').value) + N(r.querySelector('.stk-cg').dataset.v) - N(p) - (_stkPOS[r.dataset.id] || 0)) * N(r.dataset.cost);
+    tot += Math.max(0, (N(r.querySelector('.stk-co').value) + N(r.querySelector('.stk-cg').dataset.v) - N(p) - (_stkPOS[r.dataset.id] || 0)) * N(r.dataset.cost));
   });
   const t = document.getElementById('stk-c-total'); if (t) { t.textContent = R(tot); t.style.color = tot > 0.5 ? '#c0392b' : '#27ae60'; }
 };
@@ -13813,7 +13813,7 @@ function histHTML() {
   if (!list.length) return h + '<div style="color:#555d70;font-size:13px;">No counts saved yet.</div>';
   h += `<div style="${_stkCard}padding:0;overflow-x:auto;margin-bottom:14px;"><table style="width:100%;border-collapse:collapse;"><tr>${['Business day', 'Closed by', 'Shift window', 'Counted', 'Kitchen vs POS cost', ''].map(x => `<th style="${_stkTh}">${x}</th>`).join('')}</tr>` +
     list.map(c => {
-      const its = _stk.closingItems.filter(i => i.closing_id === c.id && i.counted), dc = its.reduce((s, i) => s + calcRow(i).x, 0);
+      const its = _stk.closingItems.filter(i => i.closing_id === c.id && i.counted), dc = its.reduce((s, i) => s + Math.max(0, calcRow(i).x), 0);
       return `<tr style="${_stk.repId === c.id ? 'background:#242830;' : ''}"><td style="${_stkTd}font-weight:700;">${E(c.bizday)}</td><td style="${_stkTd}color:#9aa0b0;">${E(c.closedby || '—')}</td>
         <td style="${_stkTd}font-size:11px;color:#9aa0b0;">${c.window_start_at && c.cutoff_at ? PK(c.window_start_at).replace('T', ' ') + ' → ' + PK(c.cutoff_at).replace('T', ' ') : '—'}</td>
         <td style="${_stkTd}">${its.length}</td><td style="${_stkTd}font-weight:800;color:${dc > 0.5 ? '#c0392b' : dc < -0.5 ? '#2980b9' : '#27ae60'};">${R(dc)}</td>
@@ -13841,7 +13841,7 @@ function repRow(i, edit) {
 function repHTML(c) {
   const its = _stk.closingItems.filter(i => i.closing_id === c.id && i.counted), edit = !!_stk.repEdit;
 
-  const tot = its.reduce((s, i) => s + calcRow(i).x, 0), posCost = its.reduce((s, i) => s + N(i.posconsumed) * N(i.costperunit), 0);
+  const tot = its.reduce((s, i) => s + Math.max(0, calcRow(i).x), 0), posCost = its.reduce((s, i) => s + N(i.posconsumed) * N(i.costperunit), 0);
   return `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
       ${stat('Business day', E(c.bizday), '#8e44ad')}${stat('Items counted', its.length, '#2980b9')}${stat('POS consumption cost', R(posCost), '#5dade2')}
       ${stat('Kitchen vs POS cost', `<span id="rp-total" style="color:${tot > 0.5 ? '#c0392b' : tot < -0.5 ? '#2980b9' : '#27ae60'}">${R(tot)}</span>`, '#c0392b')}</div>
@@ -13858,7 +13858,7 @@ window.stkRepCalc = function (el) {
   const av = v('rp-o') + v('rp-g'), k = av - v('rp-p'), d = k - v('rp-s'), x = d * v('rp-c');
   tr.querySelector('.rp-a').textContent = F(av, 3); tr.querySelector('.rp-k').textContent = F(k, 3);
   tr.querySelector('.rp-d').innerHTML = diffBadge(d); tr.querySelector('.rp-x').textContent = R(x); tr.dataset.x = x;
-  let t = 0; document.querySelectorAll('#rp-table tr[data-iid]').forEach(r => t += N(r.dataset.x));
+  let t = 0; document.querySelectorAll('#rp-table tr[data-iid]').forEach(r => t += Math.max(0, N(r.dataset.x)));
   const totEl = document.getElementById('rp-total'); if (totEl) { totEl.textContent = R(t); totEl.style.color = t > 0.5 ? '#c0392b' : t < -0.5 ? '#2980b9' : '#27ae60'; }
 };
 
@@ -14217,6 +14217,7 @@ function start() {
 })();
 </script>
 
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
@@ -15575,7 +15576,7 @@ window.stkRepRecalcPOS = async function (cid) {
 
     // summary cards
     const counted = rows.filter(r => r.phys !== null);
-    const totalCost = counted.reduce((s, r) => s + r.cost, 0);
+    const totalCost = counted.reduce((s, r) => s + Math.max(0, r.cost), 0);
     const withDiff = counted.filter(r => Math.abs(r.diff) > 0.0005).length;
     ws.getRow(4).height = 40;
     const card = (c1, c2, label, value, color) => {
