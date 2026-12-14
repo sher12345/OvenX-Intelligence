@@ -13811,6 +13811,10 @@ function histHTML() {
   const list = [..._stk.closing].sort((a, b) => b.bizday.localeCompare(a.bizday));
   let h = '<div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">📋 Closing Report</div>';
   if (!list.length) return h + '<div style="color:#555d70;font-size:13px;">No counts saved yet.</div>';
+  const totLoss = list.reduce((t, c) => t + _stk.closingItems
+    .filter(i => i.closing_id === c.id && i.counted)
+    .reduce((s, i) => s + Math.max(0, calcRow(i).x), 0), 0);
+  h += `<div style="display:flex;gap:12px;margin-bottom:12px;">${stat('Total loss (all days)', `<span style="color:${totLoss > 0.5 ? '#c0392b' : '#27ae60'}">${R(totLoss)}</span>`, '#c0392b')}</div>`;
   h += `<div style="${_stkCard}padding:0;overflow-x:auto;margin-bottom:14px;"><table style="width:100%;border-collapse:collapse;"><tr>${['Business day', 'Closed by', 'Shift window', 'Counted', 'Kitchen vs POS cost', ''].map(x => `<th style="${_stkTh}">${x}</th>`).join('')}</tr>` +
     list.map(c => {
       const its = _stk.closingItems.filter(i => i.closing_id === c.id && i.counted), dc = its.reduce((s, i) => s + Math.max(0, calcRow(i).x), 0);
@@ -14217,6 +14221,7 @@ function start() {
 })();
 </script>
 
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
