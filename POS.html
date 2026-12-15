@@ -13812,10 +13812,23 @@ const _EX_KEY = 'ovenx_loss_excluded';
 const exSet = () => { try { return new Set(JSON.parse(localStorage.getItem(_EX_KEY) || '[]').map(String)); } catch (e) { return new Set(); } };
 const isEx = i => exSet().has(String(i.ingredient_id));
 const lossOf = i => isEx(i) ? 0 : Math.max(0, calcRow(i).x);
-window.stkToggleEx = function (ingId, on) {
+window.stkToggleEx = function (ingId, on, el) {
   const s = exSet(); on ? s.add(String(ingId)) : s.delete(String(ingId));
   try { localStorage.setItem(_EX_KEY, JSON.stringify([...s])); } catch (e) {}
-  stkRender();
+  // update in place (no re-render, so the page does not jump)
+  const col = v => v > 0.5 ? '#c0392b' : v < -0.5 ? '#2980b9' : '#27ae60';
+  const tr = el && el.closest('tr');
+  if (tr) {
+    tr.dataset.ex = on ? 1 : 0; tr.style.opacity = on ? '.55' : ''; tr.dataset.x = on ? 0 : tr.dataset.rx;
+    let t = 0; document.querySelectorAll('#rp-table tr[data-iid]').forEach(r => t += Math.max(0, N(r.dataset.x)));
+    const te = document.getElementById('rp-total'); if (te) { te.textContent = R(t); te.style.color = col(t); }
+  }
+  let all = 0;
+  _stk.closing.forEach(c => {
+    const d = _stk.closingItems.filter(i => i.closing_id === c.id && i.counted).reduce((q, i) => q + lossOf(i), 0); all += d;
+    const cell = document.getElementById('rp-day-' + c.id); if (cell) { cell.textContent = R(d); cell.style.color = col(d); }
+  });
+  const ae = document.getElementById('rp-all'); if (ae) { ae.textContent = R(all); ae.style.color = all > 0.5 ? '#c0392b' : '#27ae60'; }
 };
 
 function histHTML() {
@@ -13825,13 +13838,13 @@ function histHTML() {
   const totLoss = list.reduce((t, c) => t + _stk.closingItems
     .filter(i => i.closing_id === c.id && i.counted)
     .reduce((s, i) => s + lossOf(i), 0), 0);
-  h += `<div style="display:flex;gap:12px;margin-bottom:12px;">${stat('Total loss (all days)', `<span style="color:${totLoss > 0.5 ? '#c0392b' : '#27ae60'}">${R(totLoss)}</span>`, '#c0392b')}</div>`;
+  h += `<div style="display:flex;gap:12px;margin-bottom:12px;">${stat('Total loss (all days)', `<span id="rp-all" style="color:${totLoss > 0.5 ? '#c0392b' : '#27ae60'}">${R(totLoss)}</span>`, '#c0392b')}</div>`;
   h += `<div style="${_stkCard}padding:0;overflow-x:auto;margin-bottom:14px;"><table style="width:100%;border-collapse:collapse;"><tr>${['Business day', 'Closed by', 'Shift window', 'Counted', 'Kitchen vs POS cost', ''].map(x => `<th style="${_stkTh}">${x}</th>`).join('')}</tr>` +
     list.map(c => {
       const its = _stk.closingItems.filter(i => i.closing_id === c.id && i.counted), dc = its.reduce((s, i) => s + lossOf(i), 0);
       return `<tr style="${_stk.repId === c.id ? 'background:#242830;' : ''}"><td style="${_stkTd}font-weight:700;">${E(c.bizday)}</td><td style="${_stkTd}color:#9aa0b0;">${E(c.closedby || '—')}</td>
         <td style="${_stkTd}font-size:11px;color:#9aa0b0;">${c.window_start_at && c.cutoff_at ? PK(c.window_start_at).replace('T', ' ') + ' → ' + PK(c.cutoff_at).replace('T', ' ') : '—'}</td>
-        <td style="${_stkTd}">${its.length}</td><td style="${_stkTd}font-weight:800;color:${dc > 0.5 ? '#c0392b' : dc < -0.5 ? '#2980b9' : '#27ae60'};">${R(dc)}</td>
+        <td style="${_stkTd}">${its.length}</td><td id="rp-day-${E(c.id)}" style="${_stkTd}font-weight:800;color:${dc > 0.5 ? '#c0392b' : dc < -0.5 ? '#2980b9' : '#27ae60'};">${R(dc)}</td>
         <td style="${_stkTd}text-align:right;white-space:nowrap;"><button onclick="_stk.repId='${E(c.id)}';_stk.repEdit=false;stkRender()" style="${_stkBtn('#242830', '#5dade2')}padding:4px 10px;">View</button>
         <button onclick="stkCloseDelete('${E(c.id)}')" style="${_stkBtn('rgba(192,57,43,0.15)', '#c0392b')}padding:4px 10px;">Delete</button></td></tr>`;
     }).join('') + '</table></div>';
@@ -13843,7 +13856,7 @@ window._stkHistHTML = histHTML;
 function repRow(i, edit) {
   const k = calcRow(i), s = `${_stkInp}width:80px;padding:5px 7px;`;
   const inp = (cls, v) => `<td style="${_stkTd}"><input class="${cls}" type="number" step="any" value="${v}" oninput="stkRepCalc(this)" style="${s}"></td>`;
-  return `<tr data-iid="${E(i.id)}" data-x="${isEx(i) ? 0 : k.x}" data-ex="${isEx(i) ? 1 : 0}" style="${isEx(i) ? 'opacity:.55;' : ''}"><td style="${_stkTd}font-weight:700;">${E(i.itemname)} <span style="color:#555d70;">${E(i.unit)}</span></td>
+  return `<tr data-iid="${E(i.id)}" data-x="${isEx(i) ? 0 : k.x}" data-rx="${k.x}" data-ex="${isEx(i) ? 1 : 0}" style="${isEx(i) ? 'opacity:.55;' : ''}"><td style="${_stkTd}font-weight:700;">${E(i.itemname)} <span style="color:#555d70;">${E(i.unit)}</span></td>
     ${edit ? inp('rp-o', N(i.opening)) + inp('rp-g', N(i.grntoday)) : `<td style="${_stkTd}">${F(i.opening, 3)}</td><td style="${_stkTd}color:#27ae60;">+${F(i.grntoday, 3)}</td>`}
     <td class="rp-a" style="${_stkTd}font-weight:700;">${F(k.av, 3)}</td>
     ${edit ? inp('rp-p', N(i.physical)) : `<td style="${_stkTd}font-weight:700;">${F(i.physical, 3)}</td>`}
@@ -13852,7 +13865,7 @@ function repRow(i, edit) {
     <td class="rp-d" style="${_stkTd}">${diffBadge(k.d)}</td>
     ${edit ? inp('rp-c', N(i.costperunit)) : `<td style="${_stkTd}color:#9aa0b0;">${F(i.costperunit)}</td>`}
     <td class="rp-x" style="${_stkTd}text-align:right;font-weight:700;">${R(k.x)}</td>
-    <td style="${_stkTd}text-align:center;"><input type="checkbox" ${isEx(i) ? 'checked' : ''} onchange="stkToggleEx('${E(i.ingredient_id)}',this.checked)" title="Exclude from daily loss" style="width:18px;height:18px;cursor:pointer;"></td></tr>`;
+    <td style="${_stkTd}text-align:center;"><input type="checkbox" ${isEx(i) ? 'checked' : ''} onchange="stkToggleEx('${E(i.ingredient_id)}',this.checked,this)" title="Exclude from daily loss" style="width:18px;height:18px;cursor:pointer;"></td></tr>`;
 }
 function repHTML(c) {
   const its = _stk.closingItems.filter(i => i.closing_id === c.id && i.counted), edit = !!_stk.repEdit;
@@ -13873,7 +13886,7 @@ window.stkRepCalc = function (el) {
   const tr = el.closest('tr'), v = c => N(tr.querySelector('.' + c).value);
   const av = v('rp-o') + v('rp-g'), k = av - v('rp-p'), d = k - v('rp-s'), x = d * v('rp-c');
   tr.querySelector('.rp-a').textContent = F(av, 3); tr.querySelector('.rp-k').textContent = F(k, 3);
-  tr.querySelector('.rp-d').innerHTML = diffBadge(d); tr.querySelector('.rp-x').textContent = R(x); tr.dataset.x = tr.dataset.ex === '1' ? 0 : x;
+  tr.querySelector('.rp-d').innerHTML = diffBadge(d); tr.querySelector('.rp-x').textContent = R(x); tr.dataset.rx = x; tr.dataset.x = tr.dataset.ex === '1' ? 0 : x;
   let t = 0; document.querySelectorAll('#rp-table tr[data-iid]').forEach(r => t += Math.max(0, N(r.dataset.x)));
   const totEl = document.getElementById('rp-total'); if (totEl) { totEl.textContent = R(t); totEl.style.color = t > 0.5 ? '#c0392b' : t < -0.5 ? '#2980b9' : '#27ae60'; }
 };
