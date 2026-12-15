@@ -13431,7 +13431,7 @@ window._stkIngTableHTML = function () {
     (!_stk.cat || (i.category || 'general') === _stk.cat));
   if (_stk.stt) list = list.filter(i => _stkStatus(i)[0] === _stk.stt);
   let h = '<div style="' + _stkCard + 'padding:0;overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><tr>' +
-    ['Ingredient', 'Category', 'Unit', 'In stock', 'Min', 'Cost / unit', 'Value', 'Status', ''].map(x => `<th style="${_stkTh}">${x}</th>`).join('') + '</tr>';
+    ['Ingredient', 'Category', 'Unit', 'In stock', 'Min', 'Cost / unit', 'Value', 'Status', 'Exclude', ''].map(x => `<th style="${_stkTh}">${x}</th>`).join('') + '</tr>';
   list.forEach(i => {
     const off = i.is_active === false, s = off ? ['Inactive', '#555d70'] : _stkStatus(i);
     h += `<tr style="${off ? 'opacity:.55;' : ''}"><td style="${_stkTd}"><div style="font-weight:700;">${E(i.name)}</div><div style="font-size:11px;color:#555d70;">${E(i.supplier || '—')}${i.location ? ' · ' + E(i.location) : ''}</div></td>
@@ -13439,10 +13439,11 @@ window._stkIngTableHTML = function () {
       <td style="${_stkTd}font-weight:800;">${F(i.currentstock, 3)}</td><td style="${_stkTd}color:#9aa0b0;">${F(i.minlevel, 3)}</td>
       <td style="${_stkTd}">${F(i.costperunit)}</td><td style="${_stkTd}">${R(N(i.currentstock) * N(i.costperunit))}</td>
       <td style="${_stkTd}">${pill(s[0], s[1])}</td>
+      <td style="${_stkTd}text-align:center;"><input type="checkbox" class="ex-cb" data-id="${E(i.id)}" data-name="${E(i.name)}" ${isEx(i) ? 'checked' : ''} onchange="stkToggleEx(this.dataset.id,this.checked,this,this.dataset.name)" title="Exclude from daily loss" style="width:18px;height:18px;cursor:pointer;"></td>
       <td style="${_stkTd}text-align:right;white-space:nowrap;"><button onclick="stkEditIng('${E(i.id)}')" style="${_stkBtn('#242830', '#9aa0b0')}padding:4px 10px;">Edit</button>
         <button onclick="stkDeactivate('${E(i.id)}')" style="${_stkBtn(off ? 'rgba(39,174,96,0.15)' : 'rgba(192,57,43,0.15)', off ? '#27ae60' : '#c0392b')}padding:4px 10px;">${off ? 'Reactivate' : 'Deactivate'}</button></td></tr>`;
   });
-  if (!list.length) h += `<tr><td colspan="9" style="${_stkTd}text-align:center;color:#555d70;">No ingredients match.</td></tr>`;
+  if (!list.length) h += `<tr><td colspan="10" style="${_stkTd}text-align:center;color:#555d70;">No ingredients match.</td></tr>`;
   return h + '</table></div>';
 };
 window.stkIngTable = function () { const el = document.getElementById('stk-ing-tbl'); if (el) el.innerHTML = window._stkIngTableHTML(); };
@@ -13695,7 +13696,7 @@ function closeHTML() {
     <button onclick="stkCloseSave()" style="${_stkBtn('#27ae60')}">💾 Save Count</button></div>
   <p style="color:#555d70;font-size:12px;margin:0 0 10px;">POS usage is matched by time between shift start and end (works past midnight and over skipped days). Kitchen used = Available − Physical. Difference = Kitchen used − POS used: <b style="color:#c0392b;">red +</b> = more left the shelf than was sold (waste/leak), <b style="color:#2980b9;">blue −</b> = sold more than stock moved. Leave Physical blank to skip an item. Saving sets live stock to your count minus anything sold since shift end.</p>`;
   h += '<div style="' + _stkCard + 'padding:0;overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><tr>' +
-    ['Ingredient', 'Unit', 'Opening', 'GRN +', 'Available', 'POS used', 'Physical', 'Kitchen used', 'Difference', 'Diff cost'].map(x => `<th style="${_stkTh}">${x}</th>`).join('') + '</tr>';
+    ['Ingredient', 'Unit', 'Opening', 'GRN +', 'Available', 'POS used', 'Physical', 'Kitchen used', 'Difference', 'Diff cost', 'Exclude'].map(x => `<th style="${_stkTh}">${x}</th>`).join('') + '</tr>';
   _stk.ing.forEach(i => {
     const op = _stkOpeningFor(i.id, day);
     const saved = ex && _stk.closingItems.find(x => x.closing_id === ex.id && String(x.ingredient_id) === String(i.id));
@@ -13707,9 +13708,10 @@ function closeHTML() {
       <td class="stk-ca" style="${_stkTd}font-weight:700;">—</td>
       <td class="stk-cp" style="${_stkTd}color:#5dade2;">…</td>
       <td style="${_stkTd}"><input class="stk-cph" type="number" step="any" value="${saved && saved.counted ? saved.physical : ''}" oninput="stkCloseCalc(this)" style="${_stkInp}width:90px;padding:5px 7px;"></td>
-      <td class="stk-ck" style="${_stkTd}font-weight:700;">—</td><td class="stk-cv" style="${_stkTd}">—</td><td class="stk-cc" style="${_stkTd}">—</td></tr>`;
+      <td class="stk-ck" style="${_stkTd}font-weight:700;">—</td><td class="stk-cv" style="${_stkTd}">—</td><td class="stk-cc" style="${_stkTd}">—</td>
+      <td style="${_stkTd}text-align:center;"><input type="checkbox" class="ex-cb" data-id="${E(i.id)}" data-name="${E(i.name)}" ${isEx(i) ? 'checked' : ''} onchange="stkToggleEx(this.dataset.id,this.checked,this,this.dataset.name)" title="Exclude from daily loss" style="width:18px;height:18px;cursor:pointer;"></td></tr>`;
   });
-  h += `<tr><td colspan="9" style="${_stkTd}text-align:right;font-weight:800;">Total difference cost</td><td style="${_stkTd}font-weight:800;" id="stk-c-total">—</td></tr>`;
+  h += `<tr><td colspan="9" style="${_stkTd}text-align:right;font-weight:800;">Total difference cost</td><td style="${_stkTd}font-weight:800;" id="stk-c-total">—</td><td></td></tr>`;
   return h + '</table></div>';
 }
 window._stkCloseHTML = closeHTML;
@@ -13744,6 +13746,7 @@ window.stkCloseCalc = function (el) {
   let tot = 0;
   document.querySelectorAll('#astock-body tr[data-id]').forEach(r => {
     const p = r.querySelector('.stk-cph').value; if (p === '') return;
+    const xc = r.querySelector('.ex-cb'); if (xc && xc.checked) return;   // excluded from loss
     tot += Math.max(0, (N(r.querySelector('.stk-co').value) + N(r.querySelector('.stk-cg').dataset.v) - N(p) - (_stkPOS[r.dataset.id] || 0)) * N(r.dataset.cost));
   });
   const t = document.getElementById('stk-c-total'); if (t) { t.textContent = R(tot); t.style.color = tot > 0.5 ? '#c0392b' : '#27ae60'; }
@@ -13809,20 +13812,30 @@ const calcRow = i => { const av = N(i.opening) + N(i.grntoday), k = av - N(i.phy
 
 /* ── Ingredients excluded from daily loss (e.g. cooking oil: used in kitchen, never in POS) ── */
 const _EX_KEY = 'ovenx_loss_excluded';
+// Exclusion is remembered by ingredient id AND by ingredient name, so it applies to every day
+// (older closings can carry an old ingredient id, the name still matches).
+const _exName = n => String(n == null ? '' : n).toLowerCase().replace(/\s+/g, ' ').trim();
 const exSet = () => { try { return new Set(JSON.parse(localStorage.getItem(_EX_KEY) || '[]').map(String)); } catch (e) { return new Set(); } };
-const isEx = i => exSet().has(String(i.ingredient_id));
+const isEx = i => {
+  const s = exSet(), id = i.ingredient_id != null ? i.ingredient_id : i.id, nm = _exName(i.itemname || i.name);
+  return (id != null && s.has(String(id))) || (nm !== '' && s.has('n:' + nm));
+};
 const lossOf = i => isEx(i) ? 0 : Math.max(0, calcRow(i).x);
-window.stkToggleEx = function (ingId, on, el) {
-  const s = exSet(); on ? s.add(String(ingId)) : s.delete(String(ingId));
+window.stkToggleEx = function (ingId, on, el, name) {
+  const s = exSet(), nk = 'n:' + _exName(name);
+  if (on) { s.add(String(ingId)); if (_exName(name)) s.add(nk); } else { s.delete(String(ingId)); s.delete(nk); }
   try { localStorage.setItem(_EX_KEY, JSON.stringify([...s])); } catch (e) {}
-  // update in place (no re-render, so the page does not jump)
+  // keep every Exclude tick on screen (Closing Report, Night Count, Ingredients) in step — no re-render, page does not jump
+  document.querySelectorAll('input.ex-cb').forEach(cb => {
+    const x = isEx({ id: cb.dataset.id, name: cb.dataset.name }); cb.checked = x;
+    const r = cb.closest('tr');
+    if (r && (r.dataset.iid || r.dataset.id)) r.style.opacity = x ? '.55' : '';
+    if (r && r.dataset.iid) { r.dataset.ex = x ? 1 : 0; r.dataset.x = x ? 0 : r.dataset.rx; }
+  });
   const col = v => v > 0.5 ? '#c0392b' : v < -0.5 ? '#2980b9' : '#27ae60';
-  const tr = el && el.closest('tr');
-  if (tr) {
-    tr.dataset.ex = on ? 1 : 0; tr.style.opacity = on ? '.55' : ''; tr.dataset.x = on ? 0 : tr.dataset.rx;
-    let t = 0; document.querySelectorAll('#rp-table tr[data-iid]').forEach(r => t += Math.max(0, N(r.dataset.x)));
-    const te = document.getElementById('rp-total'); if (te) { te.textContent = R(t); te.style.color = col(t); }
-  }
+  let t = 0; document.querySelectorAll('#rp-table tr[data-iid]').forEach(r => t += Math.max(0, N(r.dataset.x)));
+  const te = document.getElementById('rp-total'); if (te) { te.textContent = R(t); te.style.color = col(t); }
+  const nc = document.querySelector('#astock-body tr[data-id] .stk-cph'); if (nc) window.stkCloseCalc(nc);   // Night Count total
   let all = 0;
   _stk.closing.forEach(c => {
     const d = _stk.closingItems.filter(i => i.closing_id === c.id && i.counted).reduce((q, i) => q + lossOf(i), 0); all += d;
@@ -13865,7 +13878,7 @@ function repRow(i, edit) {
     <td class="rp-d" style="${_stkTd}">${diffBadge(k.d)}</td>
     ${edit ? inp('rp-c', N(i.costperunit)) : `<td style="${_stkTd}color:#9aa0b0;">${F(i.costperunit)}</td>`}
     <td class="rp-x" style="${_stkTd}text-align:right;font-weight:700;">${R(k.x)}</td>
-    <td style="${_stkTd}text-align:center;"><input type="checkbox" ${isEx(i) ? 'checked' : ''} onchange="stkToggleEx('${E(i.ingredient_id)}',this.checked,this)" title="Exclude from daily loss" style="width:18px;height:18px;cursor:pointer;"></td></tr>`;
+    <td style="${_stkTd}text-align:center;"><input type="checkbox" class="ex-cb" data-id="${E(i.ingredient_id)}" data-name="${E(i.itemname)}" ${isEx(i) ? 'checked' : ''} onchange="stkToggleEx(this.dataset.id,this.checked,this,this.dataset.name)" title="Exclude from daily loss" style="width:18px;height:18px;cursor:pointer;"></td></tr>`;
 }
 function repHTML(c) {
   const its = _stk.closingItems.filter(i => i.closing_id === c.id && i.counted), edit = !!_stk.repEdit;
@@ -15886,6 +15899,69 @@ window.stkRepRecalcPOS = async function (cid) {
     for (const r of report) { try { await send({ branch: activeBranch, bizday: r.t.date, billNo: r.t.bill_no, saleId: r.t.id, lines: r.lines }); ok++; } catch (e) { console.error(r.bill, e); } }
     showToast('Repaired ' + ok + ' of ' + report.length + ' bills ✅', ok === report.length ? 'success' : 'error');
     return report;
+  };
+})();
+</script>
+
+<script id="exclude-sync">
+/* Exclude-from-loss ticks: shared through Supabase (table pos_loss_excluded), cached in localStorage.
+   Keyed by ingredient NAME per branch, so every day / device / screen agrees. */
+(function () {
+  'use strict';
+  const TBL = 'pos_loss_excluded', LS = 'ovenx_loss_excluded';
+  let warned = false;
+  const warn = () => { if (!warned) { warned = true; showToast('Exclude ticks saved on this device only — run the pos_loss_excluded SQL in Supabase', 'error'); } };
+  const readLocal = () => { try { return JSON.parse(localStorage.getItem(LS) || '[]').map(String); } catch (e) { return []; } };
+  const writeLocal = a => { try { localStorage.setItem(LS, JSON.stringify(a)); } catch (e) {} };
+  const flagKey = () => 'ovenx_loss_excluded_synced_' + activeBranch;
+
+  async function pull() {
+    if (!sb || !isOnline) return;
+    try {
+      const { data, error } = await sb.from(TBL).select('ing_key,itemname').eq('branch', activeBranch);
+      if (error) throw error;
+      const remote = new Map((data || []).map(r => [r.ing_key, r.itemname]));
+      let migrated = false;
+      try { migrated = localStorage.getItem(flagKey()) === '1'; } catch (e) {}
+      if (!migrated) {
+        // first time on this device: upload the ticks already made here (old id-based ones are mapped to names)
+        const idName = {};
+        (_stk.ingAll || []).forEach(i => { idName[String(i.id)] = i.name; });
+        (_stk.closingItems || []).forEach(i => { if (!idName[String(i.ingredient_id)]) idName[String(i.ingredient_id)] = i.itemname; });
+        const rows = [];
+        readLocal().forEach(k => {
+          const nm = k.startsWith('n:') ? k.slice(2) : (idName[k] ? _exName(idName[k]) : '');
+          if (nm && !remote.has('n:' + nm)) { rows.push({ branch: activeBranch, ing_key: 'n:' + nm, itemname: nm, updated_at: new Date().toISOString() }); remote.set('n:' + nm, nm); }
+        });
+        if (rows.length) { const r = await sb.from(TBL).upsert(rows, { onConflict: 'branch,ing_key' }); if (r.error) throw r.error; }
+        try { localStorage.setItem(flagKey(), '1'); } catch (e) {}
+      }
+      writeLocal([...remote.keys()]);   // database is the truth from now on
+    } catch (e) { console.warn('exclude pull failed', e && e.message); warn(); }
+  }
+
+  async function push(on, name) {
+    const nm = _exName(name); if (!nm || !sb) return;
+    try {
+      const r = on
+        ? await sb.from(TBL).upsert([{ branch: activeBranch, ing_key: 'n:' + nm, itemname: nm, updated_by: (typeof currentStaff !== 'undefined' ? currentStaff : ''), updated_at: new Date().toISOString() }], { onConflict: 'branch,ing_key' })
+        : await sb.from(TBL).delete().eq('branch', activeBranch).eq('ing_key', 'n:' + nm);
+      if (r.error) throw r.error;
+    } catch (e) { console.warn('exclude push failed', e && e.message); warn(); }
+  }
+
+  const origToggle = window.stkToggleEx;
+  window.stkToggleEx = function (ingId, on, el, name) {
+    const out = origToggle.apply(this, arguments);
+    push(on, name);
+    return out;
+  };
+
+  const origLoad = window.stkLoad;
+  window.stkLoad = async function () {
+    const out = await origLoad.apply(this, arguments);
+    await pull();
+    return out;
   };
 })();
 </script>
