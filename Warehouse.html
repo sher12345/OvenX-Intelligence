@@ -52,6 +52,8 @@ input:focus,select:focus{border-color:var(--ac);box-shadow:0 0 0 3px var(--acs)}
 .md{width:min(720px,100%);max-height:92vh;overflow:auto;padding:22px;border-radius:20px 20px 0 0;background:var(--card)}
 @media(min-width:700px){.md{border-radius:20px}}
 .md h3{font-size:20px;margin-bottom:14px}
+.md.wide{width:min(1100px,100%)}.md.wide .tw table{min-width:0}.md.wide td,.md.wide th{white-space:nowrap}.md.wide td:nth-child(2){white-space:normal}
+@media(max-width:700px){.md.wide .stats{grid-template-columns:repeat(2,1fr)!important}.md.wide{padding:16px}.md.wide .tw table{min-width:520px}}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
 label{font-size:13px;font-weight:600;color:var(--t2);display:block}label>*{margin-top:4px;font-weight:400}
 .ln{display:grid;grid-template-columns:3fr 1fr auto;gap:6px;margin-bottom:6px}.ln.pr{grid-template-columns:3fr 1fr 1fr auto}.ln.x{grid-template-columns:3fr 1fr 1.4fr auto}.ln.pr.x{grid-template-columns:3fr 1fr 1fr 1.4fr auto}
@@ -126,7 +128,7 @@ async function move(m){const q=m.qty,r={id:uid(),type:m.type,ingredient_id:m.ing
 const bal=p=>n(p.opening)+S.led.filter(l=>l.party_id==p.id).reduce((s,l)=>s+n(l.amount),0);
 const led=(party,kind,amount,date,ref,note)=>ins('led',[{id:uid(),party_id:party,bizday:date,kind,amount,ref:ref||'',note:note||'',createdat:new Date().toISOString(),by_user:USER}]);
 // modal / document form
-function modal(h){close_();const o=document.createElement('div');o.className='ov';o.id='ov';o.onclick=e=>{if(e.target==o)close_()};o.innerHTML='<div class="md">'+h+'</div>';document.body.appendChild(o)}
+function modal(h,wide){close_();const o=document.createElement('div');o.className='ov';o.id='ov';o.onclick=e=>{if(e.target==o)close_()};o.innerHTML='<div class="md'+(wide?' wide':'')+'">'+h+'</div>';document.body.appendChild(o)}
 function close_(){$('ov')?.remove()}
 const opt=a=>a.map(x=>`<option value="${esc(x[0])}">${esc(x[1])}</option>`).join('');
 const rf=p=>p+'-'+uid().slice(-4).toUpperCase();
@@ -173,9 +175,11 @@ async function saveCount(l){const ref='CNT-'+uid().slice(-4).toUpperCase();let c
 // accounts / items
 function partyDoc(){doc({title:'New account',nl:1,head:[{k:'name',l:'Name'},{k:'type',l:'Type',t:'select',o:[['vendor','Vendor (we pay them)'],['customer','Customer (owes us)'],['staff','Staff (advance / credit)']],v:sub.led},{k:'phone',l:'Phone'},{k:'op',l:'Opening balance (Rs)',t:'number',v:0}],
  save:async h=>{if(!h.name.trim()){toast('Name required',1);throw 0}await ins('par',[{id:uid(),name:h.name.trim(),type:h.type,phone:h.phone,opening:n(h.op),active:true}])}})}
-function payDoc(id,mode){const p=S.par.find(x=>x.id==id),v=p.type=='vendor',m={pay:v?'Pay vendor':'Receive payment',credit:'Give on credit'}[mode];
- doc({title:m+' · '+p.name,nl:1,head:[{k:'a',l:'Amount (Rs)',t:'number'},{k:'d',l:'Date',t:'date',v:today()},{k:'m',l:'Method',t:'select',o:[['Cash','Cash'],['Bank','Bank transfer'],['Cheque','Cheque']]},{k:'note',l:'Note / reference'}],
- save:async h=>{const a=n(h.a);if(a<=0){toast('Enter an amount',1);throw 0}await led(id,mode=='credit'?'credit':v?'payment':'receipt',mode=='credit'?a:-a,h.d,rf(mode=='credit'?'CRD':v?'PAY':'RCV'),h.m+(h.note?' · '+h.note:''))}})}
+function payDoc(id,mode){const p=S.par.find(x=>x.id==id),v=p.type=='vendor',m={pay:v?'Pay vendor':'Receive payment',credit:'Give on credit'}[mode],ow=bal(p);
+ doc({title:m+' · '+p.name,nl:1,head:[{k:'a',l:'Amount (Rs)'+(mode=='credit'?'':ow>0?' · outstanding '+money(ow):ow<0?' · already paid in advance '+money(-ow):' · nothing outstanding'),t:'number',v:mode!='credit'&&ow>0?ow:''},{k:'d',l:'Date',t:'date',v:today()},{k:'m',l:'Method',t:'select',o:[['Cash','Cash'],['Bank','Bank transfer'],['Cheque','Cheque']]},{k:'note',l:'Note / reference'}],
+ save:async h=>{const a=n(h.a);if(a<=0){toast('Enter an amount',1);throw 0}
+  if(mode!='credit'&&a>Math.max(0,ow)&&!confirm(ow>0?`${p.name} only has ${money(ow)} outstanding. You entered ${money(a)}, so ${money(a-ow)} will be recorded as an advance. Continue?`:`${p.name} has nothing outstanding${ow<0?' (already paid '+money(-ow)+' in advance)':''}. This ${money(a)} will be recorded as an advance. Continue?`))throw 0;
+  await led(id,mode=='credit'?'credit':v?'payment':'receipt',mode=='credit'?a:-a,h.d,rf(mode=='credit'?'CRD':v?'PAY':'RCV'),h.m+(h.note?' · '+h.note:''))}})}
 const UN=['kg','g','l','ml','pcs','pkt','box','bottle'].map(x=>[x,x]);
 function itemDoc(){doc({title:'New item',nl:1,head:[{k:'name',l:'Name'},{k:'unit',l:'Unit',t:'select',o:UN},{k:'cat',l:'Category (e.g. Dairy, Veg, Packaging)',v:'general'},{k:'ven',l:'Vendor (who supplies it)',t:'select',o:[['','— none —'],...parts('vendor')]},{k:'p',l:'Price per unit (Rs)',t:'number'},{k:'min',l:'Alert me below (warehouse)',t:'number',v:0}],
  save:async h=>{if(!h.name.trim()){toast('Name required',1);throw 0}const{data,error}=await SB.from('ingredients').insert([{name:h.name.trim(),category:h.cat||'general',unit:h.unit,costperunit:n(h.p),minlevel:n(h.min),vendor_id:h.ven||null,wh:WH}]).select();if(error){toast(error.message,1);throw error}S.ing.push(...data);S.ing.sort((a,b)=>a.name.localeCompare(b.name));log('add item',h.name)}})}
@@ -192,6 +196,10 @@ async function delParty(id){const p=S.par.find(x=>x.id==id),used=S.led.some(l=>l
  if(!confirm(used?`${p.name} has transactions, so the account will be archived (hidden). History stays. Continue?`:`Delete ${p.name}? This cannot be undone.`))return;
  if(used)await upd('par',id,{active:false});else{const{error}=await SB.from('parties').delete().eq('id',id);if(error)return toast(error.message,1);S.par=S.par.filter(x=>x.id!=id);log('delete account',p.name)}
  render();toast(used?'Account archived':'Account deleted')}
+async function delLed(id){const l=S.led.find(x=>x.id==id);if(!l||!['payment','receipt','credit'].includes(l.kind))return;
+ if(!confirm(`Delete ${l.ref} (${money(Math.abs(n(l.amount)))}) for ${pn(l.party_id)}? Their balance goes back to what it was before this entry.`))return;
+ const{error}=await SB.from(T.led).delete().eq('id',id);if(error)return toast(error.message,1);
+ S.led=S.led.filter(x=>x.id!=id);log('delete ledger',l.ref+' '+l.amount);close_();render();toast('Entry deleted')}
 function statement(id){
  const p=S.par.find(x=>x.id==id),v=p.type=='vendor',op=n(p.opening),
  KN={bill:'Purchase bill',payment:'Payment made',receipt:'Payment received',credit:'Credit given','return':'Goods returned'},
@@ -210,7 +218,7 @@ function statement(id){
  <div class="tw"><table><tr><th>Date<th>Description<th>Reference<th class=r>${H1}<th class=r>${H2}<th class=r>Balance</tr>
  <tr><td>—<td><b style="font-weight:600">Opening balance</b><td>—<td class=r>—<td class=r>—<td class=r>${bc(op)}</tr>
  ${body.map(r=>`<tr><td>${fd(r.d)}<td style="white-space:normal;min-width:140px"><b style="font-weight:600">${esc(r.t)}</b>${r.note?`<div class="mut" style="font-size:12px">${esc(r.note)}</div>`:''}<td>${rl(r.ref)||'—'}<td class=r>${r.dr?money(r.dr):'—'}<td class=r>${r.cr?money(r.cr):'—'}<td class=r>${bc(r.b)}</tr>`).join('')||'<tr><td colspan=6 class=mut style="text-align:center;padding:18px">No transactions yet.</tr>'}
- <tr class="grp"><td colspan=3>Totals · closing balance<td class=r>${money(billed)}<td class=r>${money(paid)}<td class=r>${bc(b)}</tr></table></div>`)}
+ <tr class="grp"><td colspan=3>Totals · closing balance<td class=r>${money(billed)}<td class=r>${money(paid)}<td class=r>${bc(b)}</tr></table></div>`,1)}
  function csv(rows,name){const s=rows.map(r=>r.map(c=>`"${String(c??'').replace(/"/g,'""')}"`).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'text/csv'}));a.download=name+'.csv';a.click()}
 // views
 const TABS=[['dash','🏠','Today'],['stock','📦','Stock'],['buy','🧾','Buying'],['req','🛒','Kitchen'],['prod','🧪','Batches'],['move','🔄','Moves'],['led','👥','Accounts'],['rep','📊','Reports']];
@@ -253,10 +261,10 @@ buy(){const ps=S.po.slice().sort((a,b)=>b.bizday.localeCompare(a.bizday)),st={re
 move(){const ty=window._mt||'',m=S.mv.filter(x=>!ty||x.type==ty).sort((a,b)=>b.at.localeCompare(a.at)).slice(0,80);
  return ph('Movements','Move stock between places, or remove it when wasted.',`<button class="b2" onclick="countDoc()">Stock count</button><button class="b2" onclick="mvDoc('opening')">Add opening stock</button>`)+`<div class="card"><div class="flow" style="margin-bottom:14px"><i>Vendor</i><span>→</span><i>Warehouse</i><span>→</span><i>Outlet</i><span>→</span><i>Kitchen</i></div><div class="qa"><button onclick="go('buy')">Vendor → Warehouse<small>Buying → Receive</small></button><button onclick="mvDoc('transfer')">Warehouse → Outlet<small>Send stock out</small></button><button onclick="mvDoc('issue')">Outlet → Kitchen<small>Issue for cooking</small></button><button onclick="mvDoc('waste')">Wastage<small>Remove spoiled stock</small></button></div></div>
  <div class="card t"><div class="row" style="padding-bottom:12px"><h3 style="margin-right:auto">History</h3><select style="width:auto" onchange="_mt=this.value;render()"><option value="">All types</option>${[['in','Received'],['transfer','Sent to outlet'],['issue','To kitchen'],['waste','Wastage'],['return','Returned'],['opening','Opening'],['adjust','Count fix'],['prod_in','Batch output'],['prod_out','Used in batch']].map(x=>`<option value="${x[0]}" ${ty==x[0]?'selected':''}>${x[1]}</option>`).join('')}</select></div>${mvTable(m)}</div>`},
-led(){const t=sub.led,ps=S.par.filter(p=>p.type==t&&p.active!==false),tot=ps.reduce((s,p)=>s+bal(p),0),v=t=='vendor';
+led(){const t=sub.led,ps=S.par.filter(p=>p.type==t&&p.active!==false),owed=ps.reduce((s,p)=>s+Math.max(0,bal(p)),0),adv=ps.reduce((s,p)=>s+Math.max(0,-bal(p)),0),v=t=='vendor';
  return ph('Accounts','Who you owe, and who owes you.',`<button class="b" onclick="partyDoc()">+ New account</button>`)+`<div class="row" style="margin-bottom:14px"><div class="tabs">${[['vendor','Vendors'],['customer','Customers'],['staff','Staff']].map(x=>`<button class="${t==x[0]?'on':''}" onclick="sub.led='${x[0]}';render()">${x[1]}</button>`).join('')}</div></div>
- <div class="stats">${stat(v?'Total you owe':'Total owed to you',money(tot),v?'Across all vendors':'Across all accounts',tot>0?(v?'r':'o'):'g')}${stat('Accounts',ps.length)}</div>
- <div class="card t"><div class="tw"><table><tr><th>Name<th>Phone<th class=r>${v?'Total billed':'Credit given'}<th class=r>${v?'Paid / returned':'Received'}<th class=r>${v?'You owe':'Owes you'}<th></tr>${ps.map(p=>{const e=S.led.filter(l=>l.party_id==p.id),b=e.filter(l=>n(l.amount)>0).reduce((s,l)=>s+n(l.amount),0)+Math.max(0,n(p.opening)),pd=-e.filter(l=>n(l.amount)<0).reduce((s,l)=>s+n(l.amount),0);return `<tr><td><b>${esc(p.name)}</b><td class=mut>${esc(p.phone)}<td class=r>${money(b)}<td class=r>${money(pd)}<td class="r ${bal(p)>0?'bad':'ok'}"><b>${money(bal(p))}</b><td><button class="b2 sm" onclick="statement('${p.id}')">Statement</button> <button class="b sm" onclick="payDoc('${p.id}','pay')">${v?'Pay':'Receive'}</button>${v?'':` <button class="b2 sm" onclick="payDoc('${p.id}','credit')">+ Credit</button>`} <button class="b2 sm bad" onclick="delParty('${p.id}')">Delete</button></tr>`}).join('')||'<tr><td colspan=6 class=mut>No accounts yet.'}</table></div></div>`},
+ <div class="stats">${stat(v?'Total you owe':'Total owed to you',money(owed),v?'Across all vendors':'Across all accounts',owed>0?(v?'r':'o'):'g')}${adv?stat('Paid in advance',money(adv),v?'Overpaid to vendors':'Customer credit','g'):''}${stat('Accounts',ps.length)}</div>
+ <div class="card t"><div class="tw"><table><tr><th>Name<th>Phone<th class=r>${v?'Total billed':'Credit given'}<th class=r>${v?'Paid / returned':'Received'}<th class=r>${v?'You owe':'Owes you'}<th></tr>${ps.map(p=>{const e=S.led.filter(l=>l.party_id==p.id),b=e.filter(l=>n(l.amount)>0).reduce((s,l)=>s+n(l.amount),0)+Math.max(0,n(p.opening)),pd=-e.filter(l=>n(l.amount)<0).reduce((s,l)=>s+n(l.amount),0);return `<tr><td><b>${esc(p.name)}</b><td class=mut>${esc(p.phone)}<td class=r>${money(b)}<td class=r>${money(pd)}<td class="r ${bal(p)>0?'bad':'ok'}"><b>${money(Math.abs(bal(p)))}</b>${bal(p)<0?' <span class="mut" style="font-size:11px">advance</span>':''}<td><button class="b2 sm" onclick="statement('${p.id}')">Statement</button> <button class="b sm" onclick="payDoc('${p.id}','pay')">${v?'Pay':'Receive'}</button>${v?'':` <button class="b2 sm" onclick="payDoc('${p.id}','credit')">+ Credit</button>`} <button class="b2 sm bad" onclick="delParty('${p.id}')">Delete</button></tr>`}).join('')||'<tr><td colspan=6 class=mut>No accounts yet.'}</table></div></div>`},
 rep(){const mo=window._mo||today().slice(0,7),mv=S.mv.filter(m=>day(m.at).slice(0,7)==mo),sum=(i,ty)=>mv.filter(m=>m.ingredient_id==i&&ty.includes(m.type)).reduce((s,m)=>s+n(m.qty),0);
  const adj=i=>mv.filter(m=>m.ingredient_id==i&&m.type=='adjust').reduce((s,m)=>s+(m.to_loc?1:-1)*n(m.qty),0);
  const items=ings().map(i=>[i.name,i.unit,sum(i.id,['in','opening']),sum(i.id,['issue']),sum(i.id,['waste']),sum(i.id,['return']),adj(i.id),total(i.id),{m:total(i.id)*n(i.costperunit)}]);
@@ -334,7 +342,8 @@ function showDoc(ref){
   body=kv([['Type',tp],['Date & time',fdt(f.at)],['By',esc(f.by_user)],['From',f.from_loc?esc(locName(f.from_loc)):'—'],['To',f.to_loc?esc(locName(f.to_loc)):'—'],['Lines',mv.length],['Note',esc(f.note)]])+tbl(['#','Item','Qty','Unit cost','Value'],mv.map((m,k)=>[k+1,esc(ingOf(m.ingredient_id).name),sg(m)+q3(m.qty)+' '+ingOf(m.ingredient_id).unit,money(m.unitcost),money(n(m.qty)*n(m.unitcost))]),['Total value',money(tot)])+(ld.length?`<p class="mut" style="margin-top:10px">Vendor account ${n(ld[0].amount)<0?'credited':'charged'}: <b>${money(Math.abs(n(ld[0].amount)))}</b></p>`:'')}
  else if(ld.length){const l=ld[0],K={bill:'Vendor bill',payment:'Payment made',receipt:'Payment received',credit:'Credit given','return':'Return credit'};
   title=ref+' <span class="pill">'+(K[l.kind]||l.kind)+'</span>';
-  body=kv([['Account',esc(pn(l.party_id))],['Type',K[l.kind]||l.kind],['Amount',money(Math.abs(n(l.amount)))],['Date',l.bizday],['Recorded',fdt(l.createdat)],['By',esc(l.by_user)],['Details',esc(l.note)]])}
+  body=kv([['Account',esc(pn(l.party_id))],['Type',K[l.kind]||l.kind],['Amount',money(Math.abs(n(l.amount)))],['Date',l.bizday],['Recorded',fdt(l.createdat)],['By',esc(l.by_user)],['Details',esc(l.note)]]);
+  if(['payment','receipt','credit'].includes(l.kind))act=`<button class="b2 bad" onclick="delLed('${l.id}')">Delete this entry</button>`}
  else return toast('Document not found',1);
  modal(`<h3>${title}</h3>${body}<div class="row" style="margin-top:14px">${act}<button class="b2" onclick="print()">Print</button><button class="b2" onclick="close_()">Close</button></div>`)}
 // ===== keyboard =====
