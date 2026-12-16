@@ -5934,7 +5934,7 @@ async function loadDeliveryHistory() {
                                 'The Duo Hit':   { fixedItems: ['2x Zinger Burger', '1x Reg Fries', '2x Buddy Drink'] },
                                 'The Mega Crunch': { fixedItems: ['4x Zinger Burgers', '2x Regular Fries', '1L Drink', '6x Wings'] },
                             };
-                            const extra = flavorMap[deal.name] || {};
+                            const extra = flavorMap[deal.name] || autoDealFlavors(deal);
                             dealsData.push({
                                 name: deal.name,
                                 price: deal.price,
@@ -10005,6 +10005,19 @@ openAdminPanel = async function() {
 };
 
 // Also load custom items from DB into live menuData on app load
+function autoDealFlavors(deal) {
+  const PAN = 'Pan Pizza 🍕';
+  if (/^\s*12\s*:\s*12/.test(deal.name)) return { flavorsNeeded: [{label: 'Pizza Flavor', cat: PAN}] };
+  const t = String(deal.deal_desc || '').replace(/pizza\s+fries/ig, '');
+  if (!/pizzas?\b/i.test(t)) return {};
+  const m = t.match(/(\d+)\s*x?\s*(?:(?:small|medium|med|large|pan|premium|extreme|deep\s*dish)\s+)*pizzas?\b/i);
+  const count = Math.min(m ? parseInt(m[1], 10) || 1 : 1, 6);
+  let cat = PAN;
+  if (/extreme/i.test(t)) cat = 'Extreme Pizza 🌶️';
+  else if (/premium/i.test(t)) cat = 'Premium Pizza 🌟';
+  else if (/deep\s*dish/i.test(t)) cat = 'Deep Dish Pizza 🍲';
+  return { flavorsNeeded: Array.from({length: count}, (_, k) => ({ label: count > 1 ? 'Pizza ' + (k + 1) : 'Pizza Flavor', cat })) };
+}
 async function loadCustomItemsIntoMenu() {
   if (!sb || !activeBranch) return;
   try {
@@ -10033,7 +10046,7 @@ async function loadCustomItemsIntoMenu() {
           'The Duo Hit': { fixedItems: ['2x Zinger Burger', '1x Reg Fries', '2x Buddy Drink'] },
           'The Mega Crunch': { fixedItems: ['4x Zinger Burgers', '2x Regular Fries', '1L Drink', '6x Wings'] },
         };
-        const extra = flavorMap[deal.name] || {};
+        const extra = flavorMap[deal.name] || autoDealFlavors(deal);
         dealsData.push({ name: deal.name, price: deal.price, badge: deal.badge || 'NEW', image: deal.image, desc: deal.deal_desc, _custom: true, ...extra });
       }
     });
