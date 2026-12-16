@@ -99,7 +99,23 @@ tbody tr{cursor:pointer;transition:background .15s}tbody tr:hover{background:var
 .fp.idle.warn:not(.stale){background:#ff9f43}
 .fp.stale{opacity:.75}
 .fp b{position:absolute;top:38px;left:50%;transform:translateX(-50%);white-space:nowrap;background:rgba(10,11,16,.88);color:#fff;font-size:11px;padding:2px 7px;border-radius:8px}
-.fd{width:28px;height:28px;border-radius:50%;background:#ff5fa2;border:3px solid #fff;display:grid;place-items:center;font-size:14px;box-shadow:0 3px 10px rgba(0,0,0,.5)}
+.fd{
+  width:30px;
+  height:30px;
+  border-radius:50% 50% 50% 0;
+  background:#ff3b65;
+  border:3px solid #fff;
+  transform:rotate(-45deg);
+  display:grid;
+  place-items:center;
+  color:#fff;
+  font-size:15px;
+  font-weight:900;
+  box-shadow:0 3px 10px rgba(0,0,0,.5);
+}
+.fd span{transform:rotate(45deg)}
+.dest-tip{background:#ff3b65;color:#fff;border:2px solid #fff;border-radius:10px;font:800 12px/1.2 var(--font);padding:3px 9px;box-shadow:0 3px 10px rgba(0,0,0,.45);white-space:nowrap;max-width:none;text-align:center}
+.dest-tip::before{display:none}
 .mr{display:grid;grid-template-columns:30px 1fr auto;gap:10px;align-items:center;padding:10px 12px;border-radius:14px;background:var(--c);margin-top:8px;cursor:pointer;border-left:3px solid var(--sky)}
 .mr:first-child{border-color:var(--amb)}.mr .pos{width:26px;height:26px;border-radius:50%;background:var(--c2);display:grid;place-items:center;font-weight:800;font-size:12px}
 .mr small{display:block;color:var(--t2);font-size:12px}
@@ -152,6 +168,12 @@ tbody tr{cursor:pointer;transition:background .15s}tbody tr:hover{background:var
 <script>
 const sb=supabase.createClient("https://frjcefugnvitexxcated.supabase.co","sb_publishable_iymHBHXzWCXmXI4yUfQ_XQ__5EW47HJ");
 const ADMIN_PIN='9999'; // CHANGE THIS
+// give OSRM / Nominatim 6s max so one slow request can never freeze the map
+(()=>{const _f=window.fetch.bind(window);
+ window.fetch=(u,o={})=>{
+  if(typeof u==='string'&&/osrm|nominatim/.test(u)&&!o.signal){
+   const c=new AbortController();setTimeout(()=>c.abort(),6000);o={...o,signal:c.signal}}
+  return _f(u,o)}})();
 const CASH_ALERT=20000, LATE_MIN=45, REFRESH=30, EARLY_M=300;
 const HIST='kitchen_orders';              // live orders
 const ARCHIVE='kitchen_orders_history';   // archived orders (older days live here)
@@ -166,6 +188,25 @@ const NONCASH=['jazzcash','card','bank','staff','credited'];
 const PMN={cash:'Cash',jazzcash:'JazzCash/EasyPaisa',card:'Card',bank:'Bank',staff:'Staff',credited:'Credited'};
 const PMC={cash:'#34e0a1',jazzcash:'#6cb8ff',card:'#a78bfa',bank:'#ffc857',staff:'#ff9ec4',credited:'#ff6b7a'};
 const CEN={MULTAN:[30.2197,71.4711],BWP:[29.3837,71.6709]};
+// city limits [south, west, north, east], used to keep address searches inside the branch's city
+const CITY_BOX={MULTAN:[30.08,71.32,30.34,71.62],BWP:[29.28,71.55,29.50,71.80]};
+const CITY_NAME={MULTAN:'Multan',BWP:'Bahawalpur'};
+// short label for the map pin: just the main area, not the full address
+function shortAddr(s){
+ let t=String(s||'').replace(/\s+/g,' ').trim();
+ if(!t)return 'Customer';
+ // keep only what comes before "near / opposite / behind ..."
+ t=t.split(/\b(?:near|nr|opp|opposite|behind|beside|infront|in front of|next to|front of)\b/i)[0].trim();
+ // remove the city name at the end
+ t=t.replace(/[,\s]*\b(?:multan|bahawalpur|bwp)\b\s*$/i,'').trim();
+ // if comma separated, use the last part (usually the area)
+ const parts=t.split(',').map(x=>x.trim()).filter(Boolean);
+ if(parts.length>1)t=parts[parts.length-1];
+ // remove house / street / lane prefix
+ t=t.replace(/^(?:(?:house|h|plot|flat|shop|street|st|gali|lane|main street|main|block)\.?\s*(?:no\.?\s*)?[\w-]*\s*)+/i,'').trim();
+ return t||String(s).trim().split(/\s+/).slice(0,3).join(' ');
+}
+const inBox=(lat,lng,b)=>!b||(lat>=b[0]&&lat<=b[2]&&lng>=b[1]&&lng<=b[3]);
 const normB=b=>{b=String(b||'').trim().toUpperCase();return b.startsWith('BAH')||b.startsWith('BWP')?'BWP':b.startsWith('MUL')?'MULTAN':b};
 const normPhone=p=>{let d=String(p||'').replace(/\D/g,'');if(d.startsWith('92'))d=d.slice(2);if(d.startsWith('0'))d=d.slice(1);return d};
 
@@ -433,25 +474,127 @@ function exportCsv(){
 }
 /* ───────── LIVE FLEET MAP ───────── */
 const LOC_TABLE='rider_locations';
-let fmap=null,fMk={},fDm={},fRt={},fGeo={},fEta={},fBusy=false,fFit=false,fPts=[];
+let fmap=null,fMk={},fDm={},fRt={},fRc={},fTr={},fGeo={},fEta={},fBusy=false,fFit=false,fPts=[];
+let fTrackCache={},fRouteCache={};
 const hav=(a,b,c,d)=>{const R=6371,x=Math.PI/180,dl=(c-a)*x,dg=(d-b)*x,h=Math.sin(dl/2)**2+Math.cos(a*x)*Math.cos(c*x)*Math.sin(dg/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
 async function fGeocode(o){
- if(o.latitude&&o.longitude)return[+o.latitude,+o.longitude];
+ const bk=normB(o.branch), box=CITY_BOX[bk], city=CITY_NAME[bk]||'Multan';
+
+ // 1) saved coordinates, but only if they are inside this branch's city
+ const lat=Number(o.latitude), lng=Number(o.longitude);
+ if(o.latitude!=null&&o.longitude!=null&&Number.isFinite(lat)&&Number.isFinite(lng)&&
+    lat>=-90&&lat<=90&&lng>=-180&&lng<=180&&inBox(lat,lng,box)){
+  return[lat,lng];
+ }
+
+ // 2) search the typed address, restricted to the city
  const k=String(o.id);if(k in fGeo)return fGeo[k];fGeo[k]=null;
- const city=normB(o.branch)==='BWP'?'Bahawalpur':'Multan';
- for(const q of[(o.location||'')+', '+city+', Pakistan',o.location||'']){
-  if(!q.trim())continue;
-  try{const r=await(await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=pk&q='+encodeURIComponent(q))).json();if(r&&r[0]){fGeo[k]=[+r[0].lat,+r[0].lon];return fGeo[k]}}catch(e){}
+ const parts=String(o.location||'').split(',').map(s=>s.trim()).filter(Boolean);
+ if(!parts.length)return null;
+ // try full address, then the last 2 parts, then just the last part (usually the area name)
+ const tries=[...new Set([parts.join(', '),parts.slice(-2).join(', '),parts.slice(-1).join(', ')])];
+ const vb=box?`&viewbox=${box[1]},${box[2]},${box[3]},${box[0]}&bounded=1`:'';
+ for(const q of tries){
+  try{
+   const r=await(await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=pk'+vb+'&q='+encodeURIComponent(q+', '+city+', Pakistan'))).json();
+   const hit=(r||[]).map(x=>[+x.lat,+x.lon]).find(p=>inBox(p[0],p[1],box));
+   if(hit){fGeo[k]=hit;return hit}
+  }catch(e){}
  }
  return null}
+
 async function fEtaFor(id,loc,dest){
- const c=fEta[id];if(c&&Date.now()-c.t<20000)return c;
- let mins=null,km=hav(loc.lat,loc.lng,dest[0],dest[1]);
- try{const r=await(await fetch(`https://router.project-osrm.org/route/v1/driving/${loc.lng},${loc.lat};${dest[1]},${dest[0]}?overview=false`)).json();
-  if(r.routes&&r.routes[0]){mins=Math.max(1,Math.round(r.routes[0].duration/60));km=r.routes[0].distance/1000}}catch(e){}
- if(mins==null)mins=Math.max(1,Math.round(km/25*60)); // fallback: straight line at 25 km/h
- return fEta[id]={t:Date.now(),mins,km}}
-function fitMap(){if(fmap&&fPts.length)fmap.fitBounds(fPts,{padding:[40,40],maxZoom:16})}
+  const c=fEta[id];
+  if(c&&Date.now()-c.t<20000)return c;
+
+  let mins=null,km=hav(loc.lat,loc.lng,dest[0],dest[1]);
+
+  try{
+    const r=await(await fetch(
+      `https://router.project-osrm.org/route/v1/driving/${loc.lng},${loc.lat};${dest[1]},${dest[0]}?overview=false`
+    )).json();
+
+    if(r.routes&&r.routes[0]){
+      mins=Math.max(1,Math.round(r.routes[0].duration/60));
+      km=r.routes[0].distance/1000;
+    }
+  }catch(e){console.warn('ETA routing failed',e)}
+
+  if(mins==null)mins=Math.max(1,Math.round(km/25*60));
+
+  return fEta[id]={t:Date.now(),mins,km};
+}
+
+// Road-following route from rider's latest location to customer.
+async function fRoadRoute(id,loc,dest){
+  const old=fRouteCache[id];
+  const sameDest=old&&old.dest[0]===dest[0]&&old.dest[1]===dest[1];
+  const movedM=old?hav(old.lat,old.lng,loc.lat,loc.lng)*1000:Infinity;
+
+  // reuse only if rider has barely moved and the route is fresh
+  if(sameDest&&movedM<20&&Date.now()-old.t<60000)return old.path;
+
+  try{
+    const r=await(await fetch(
+      `https://router.project-osrm.org/route/v1/driving/${loc.lng},${loc.lat};${dest[1]},${dest[0]}?overview=full&geometries=geojson&continue_straight=false`
+    )).json();
+
+    if(r.code!=='Ok'||!r.routes?.[0]?.geometry?.coordinates)throw new Error(r.code||'no route');
+
+    // start the line exactly at the rider's marker
+    const path=[[loc.lat,loc.lng],...r.routes[0].geometry.coordinates.map(p=>[p[1],p[0]])];
+    fRouteCache[id]={t:Date.now(),lat:loc.lat,lng:loc.lng,dest,path};
+    return path;
+  }catch(e){
+    console.warn('Road route failed',e);
+    if(sameDest)return old.path;                 // keep last good route
+    return [[loc.lat,loc.lng],dest];             // straight-line fallback
+  }
+}
+
+// Match actual rider GPS history to the roads.
+async function fRoadTrace(id,points){
+  if(!points||points.length<2)return null;
+
+  const latest=points[points.length-1].updated_at;
+  const cached=fTrackCache[id];
+
+  if(cached&&cached.latest===latest&&Date.now()-cached.t<20000)
+    return cached.path;
+
+  // OSRM Match supports up to 100 GPS coordinates per request.
+  const selected=points.length<=100
+    ?points
+    :Array.from({length:100},(_,i)=>
+       points[Math.round(i*(points.length-1)/99)]);
+
+  const coords=selected.map(p=>`${p.lng},${p.lat}`).join(';');
+  const radiuses=selected.map(()=>30).join(';');
+
+  try{
+    const url=
+      `https://router.project-osrm.org/match/v1/driving/${coords}`+
+      `?overview=full&geometries=geojson&radiuses=${radiuses}&gaps=split&tidy=true`;
+
+    const r=await(await fetch(url)).json();
+
+    if(r.code!=='Ok'||!r.matchings?.length)return null;
+
+    const path=r.matchings.flatMap(m=>
+      m.geometry.coordinates.map(p=>[p[1],p[0]])
+    );
+
+    fTrackCache[id]={t:Date.now(),latest,path};
+    return path;
+  }catch(e){
+    console.warn('GPS road matching failed',e);
+    return null;
+  }
+}
+
+function fitMap(){
+ const pts=fPts.filter(p=>p&&Number.isFinite(+p[0])&&Number.isFinite(+p[1]));
+ if(fmap&&pts.length)fmap.fitBounds(pts,{padding:[40,40],maxZoom:16})}
 let fIdle={};
 const FRESH_MS=45000, OFFLINE_MS=120000, LOC_WINDOW_MS=12*36e5;
 const lvlOf=l=>{if(!l)return'none';const a=Date.now()-new Date(l.updated_at);return a>OFFLINE_MS?'off':a>FRESH_MS?'warn':'ok'};
@@ -466,20 +609,70 @@ async function renderMap(){
    setTimeout(()=>fmap.invalidateSize(),200)}
   const go=active.filter(x=>x.o.status==='DELIVERING');
   const keep=new Set(go.map(x=>String(x.o.id)));
-  Object.keys(fMk).forEach(k=>{if(!keep.has(k)){fmap.removeLayer(fMk[k]);delete fMk[k];if(fDm[k]){fmap.removeLayer(fDm[k]);delete fDm[k]}if(fRt[k]){fmap.removeLayer(fRt[k]);delete fRt[k]}}});
+  Object.keys(fMk).forEach(k=>{if(!keep.has(k)){fmap.removeLayer(fMk[k]);delete fMk[k];if(fDm[k]){fmap.removeLayer(fDm[k]);delete fDm[k]}if(fRt[k]){fmap.removeLayer(fRt[k]);delete fRt[k]}
+if(fRc[k]){fmap.removeLayer(fRc[k]);delete fRc[k]}
+if(fTr[k]){fmap.removeLayer(fTr[k]);delete fTr[k]}
+delete fTrackCache[k];
+delete fRouteCache[k];}});
 
   // last known position: 12 hours window instead of 3 minutes
   const{data,error}=await sb.from(LOC_TABLE).select('*').gte('updated_at',new Date(Date.now()-LOC_WINDOW_MS).toISOString());
   if(error){$('mapList').innerHTML='<div class="empty">Could not read '+esc(LOC_TABLE)+': '+esc(error.message)+'</div>';return}
   const idMap={};riders.forEach(r=>{r.shifts.forEach(a=>idMap[String(a.id)]=r);r.active.forEach(o=>idMap[String(o.assigned_rider)]=r)});
-  const by={},lastBy={};
-  (data||[]).forEach(l=>{const k=String(l.order_id);if(!by[k]||new Date(l.updated_at)>new Date(by[k].updated_at))by[k]=l;
-   const r=idMap[String(l.rider_id)];if(r&&(!lastBy[r.key]||new Date(l.updated_at)>new Date(lastBy[r.key].updated_at)))lastBy[r.key]=l});
+const by={},lastBy={},trackBy={};
 
-  const rows=await Promise.all(go.map(async({o,r})=>{
-   const id=String(o.id),loc=by[id]||lastBy[r.key]||null,dest=await fGeocode(o),lv=lvlOf(loc);
-   let e=null;if(loc&&dest&&lv!=='off')e=await fEtaFor(id,loc,dest);
-   return{o,r,id,loc,dest,lv,mins:e?e.mins:null,km:e?e.km:null}}));
+(data||[]).forEach(l=>{
+  const k=String(l.order_id);
+
+  if(!by[k]||new Date(l.updated_at)>new Date(by[k].updated_at))
+    by[k]=l;
+
+  if(l.order_id!=null&&Number.isFinite(Number(l.lat))&&Number.isFinite(Number(l.lng))){
+    (trackBy[k]||(trackBy[k]=[])).push({
+      lat:Number(l.lat),
+      lng:Number(l.lng),
+      updated_at:l.updated_at
+    });
+  }
+
+  const r=idMap[String(l.rider_id)];
+
+  if(r&&(!lastBy[r.key]||
+    new Date(l.updated_at)>new Date(lastBy[r.key].updated_at)))
+    lastBy[r.key]=l;
+});
+
+Object.values(trackBy).forEach(a=>
+  a.sort((x,y)=>new Date(x.updated_at)-new Date(y.updated_at))
+);
+
+const rows=await Promise.all(go.map(async({o,r})=>{
+  const id=String(o.id);
+  const loc=by[id]||lastBy[r.key]||null;
+  const dest=await fGeocode(o);
+  const lv=lvlOf(loc);
+
+  const track=trackBy[id]||[];
+
+  let e=null,trace=null,road=null;
+
+  if(loc&&dest){
+    [e,road,trace]=await Promise.all([
+      fEtaFor(id,loc,dest).catch(()=>null),
+      fRoadRoute(id,loc,dest).catch(()=>null),
+      fRoadTrace(id,track).catch(()=>null)
+    ]);
+    // if road-matching fails, draw the raw GPS trail instead of nothing
+    if(!trace&&track.length>1)trace=track.map(p=>[p.lat,p.lng]);
+  }
+
+  return{
+    o,r,id,loc,dest,lv,
+    track,trace,road,
+    mins:e?e.mins:null,
+    km:e?e.km:null
+  };
+}));
   rows.sort((a,b)=>(a.mins==null)-(b.mins==null)||a.mins-b.mins);
 
   const busy=new Set(go.map(x=>x.r.key));
@@ -493,16 +686,92 @@ async function renderMap(){
    `<div class="al">📡 <b>${esc(x.r.name)}</b> is delivering but ${x.loc?'GPS lost '+fmtAge(ageS(x.loc))+' ago':'no GPS received yet'} → call ${esc(x.r.phone)}</div>`).join('');
 
   fPts=[];
-  rows.forEach((x,i)=>{
-   if(x.dest){fPts.push(x.dest);const ic=L.divIcon({className:'',html:'<div class="fd">🏠</div>',iconSize:[28,28],iconAnchor:[14,14]});
-    if(fDm[x.id])fDm[x.id].setLatLng(x.dest);else fDm[x.id]=L.marker(x.dest,{icon:ic,zIndexOffset:-100}).bindTooltip(esc(x.o.location||'')).addTo(fmap)}
-   if(x.loc){const p=[x.loc.lat,x.loc.lng];fPts.push(p);
-    const cls=x.lv==='off'?'stale':x.lv==='warn'?'warn':i===0?'first':'';
-    const label=x.lv==='off'?esc(x.r.name)+' · last seen '+fmtAge(ageS(x.loc))+' ago':esc(x.r.name)+(x.mins!=null?' · '+x.mins+'m':'');
-    const ic=L.divIcon({className:'',html:`<div class="fp ${cls} ${i%2?'lt':''}">🛵<b>${label}</b></div>`,iconSize:[36,36],iconAnchor:[18,18]});
-    if(fMk[x.id]){fMk[x.id].setLatLng(p);fMk[x.id].setIcon(ic)}else fMk[x.id]=L.marker(p,{icon:ic,zIndexOffset:500}).addTo(fmap);
-    if(x.dest){const ln=[p,x.dest];if(fRt[x.id])fRt[x.id].setLatLngs(ln);else fRt[x.id]=L.polyline(ln,{color:'#6cb8ff',weight:3,opacity:.7,dashArray:'6 8'}).addTo(fmap)}}
-  });
+
+rows.forEach((x,i)=>{
+
+  // Exact customer destination pin.
+  if(x.dest){
+    fPts.push(x.dest);
+
+    const ic=L.divIcon({
+      className:'',
+      html:'<div class="fd"><span>●</span></div>',
+      iconSize:[30,30],
+      iconAnchor:[5,25]
+    });
+
+    const dlabel=esc(shortAddr(x.o.location));
+    if(fDm[x.id]){
+      fDm[x.id].setLatLng(x.dest);
+      fDm[x.id].setIcon(ic);
+      fDm[x.id].setTooltipContent(dlabel);
+    }else{
+      fDm[x.id]=L.marker(x.dest,{icon:ic,zIndexOffset:-100})
+        .bindTooltip(dlabel,{permanent:true,direction:'top',offset:[10,-26],className:'dest-tip'})
+        .addTo(fmap);
+    }
+  }
+
+  if(x.loc){
+    const p=[Number(x.loc.lat),Number(x.loc.lng)];
+    fPts.push(p);
+
+    const cls=x.lv==='off'?'stale':
+      x.lv==='warn'?'warn':i===0?'first':'';
+
+    const label=x.lv==='off'
+      ?esc(x.r.name)+' · last seen '+fmtAge(ageS(x.loc))+' ago'
+      :esc(x.r.name)+(x.mins!=null?' · '+x.mins+'m':'');
+
+    const ic=L.divIcon({
+      className:'',
+      html:`<div class="fp ${cls} ${i%2?'lt':''}">🛵<b>${label}</b></div>`,
+      iconSize:[36,36],
+      iconAnchor:[18,18]
+    });
+
+    if(fMk[x.id]){
+      fMk[x.id].setLatLng(p);
+      fMk[x.id].setIcon(ic);
+    }else{
+      fMk[x.id]=L.marker(p,{icon:ic,zIndexOffset:500}).addTo(fmap);
+    }
+
+    // ACTUAL TRAVELLED ROAD PATH: GPS history matched to roads.
+    if(x.trace&&x.trace.length>1){
+      if(fTr[x.id]){
+        fTr[x.id].setLatLngs(x.trace);
+      }else{
+        fTr[x.id]=L.polyline(x.trace,{
+          color:'#00c853',
+          weight:6,
+          opacity:.95,
+          lineCap:'round',
+          lineJoin:'round'
+        }).addTo(fmap);
+      }
+    }
+
+    // ROAD ROUTE AHEAD: rider's current position to customer.
+    if(x.road&&x.road.length>1){
+      const col=x.lv==='off'?'#ff6d00':x.lv==='warn'?'#ff1f8e':'#0057ff';
+      const st={color:col,weight:7,opacity:1,lineCap:'round',lineJoin:'round'};
+      const cs={color:'#ffffff',weight:11,opacity:.95,lineCap:'round',lineJoin:'round'};
+      if(fRt[x.id]){
+        fRc[x.id].setLatLngs(x.road);
+        fRt[x.id].setLatLngs(x.road);
+        fRt[x.id].setStyle(st);
+      }else{
+        fRc[x.id]=L.polyline(x.road,cs).addTo(fmap);   // white outline underneath
+        fRt[x.id]=L.polyline(x.road,st).addTo(fmap);   // solid colour on top
+      }
+    }else if(fRt[x.id]){
+      fmap.removeLayer(fRt[x.id]);delete fRt[x.id];
+      if(fRc[x.id]){fmap.removeLayer(fRc[x.id]);delete fRc[x.id]}
+    }
+  }
+});
+
 
   const idleKeep=new Set(idle.map(x=>x.r.key));
   Object.keys(fIdle).forEach(k=>{if(!idleKeep.has(k)){fmap.removeLayer(fIdle[k]);delete fIdle[k]}});
