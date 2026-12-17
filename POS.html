@@ -1903,6 +1903,9 @@ const dealsData=[
   {n:"02 PIZZA DEAL",d:"1 Large Pizza (Premium) + 1L Drink",p:1599},
   {n:"03 PIZZA DEAL",d:"1 Large Crown Pizza + 1L Drink",p:1699},
   {n:"04 PIZZA DEAL",d:"1 Large Extreme Pizza + 1L Drink",p:2149},
+  {n:"New Year Premium",d:"1 Large Premium Pizza",p:1449},
+  {n:"New Year Crust",d:"1 Large Crust Pizza",p:1499},
+  {n:"New Year Extreme",d:"1 Large Extreme Pizza",p:1799},
   // Hardcoded Combos to guarantee they appear
   {n:"Combo 1",d:"Classic Zinger Burger, Platter",p:920},
   {n:"Combo 2",d:"Khameera Sandwich, Platter",p:1059},
@@ -1919,6 +1922,9 @@ const dealFlavorMap = {
   '02 PIZZA DEAL':   ['BBQ Pizza','Creamy Dreamy','OvenX Special Premium','Bonfire Pizza'],
   '03 PIZZA DEAL':   ['Kabab Crust','Crown Crust','Cheese Crust'],
   '04 PIZZA DEAL':   ['Extreme Peri Peri','Extreme Flaming Kabab','Crispy Extreme'],
+  'New Year Premium': ['BBQ Pizza','Creamy Dreamy','OvenX Special Premium','Bonfire Pizza'],
+  'New Year Crust':   ['Kabab Crust','Crown Crust','Cheese Crust','Crusti Thin'],
+  'New Year Extreme': ['Extreme Peri Peri','Extreme Flaming Kabab','Crispy Extreme'],
   '11:11 Deal':      ['Chicken Tikka','Chicken Fajita','Chicken Supreme','Cheese Lover','Veg Lover','Sicilian Pizza'],
   // Custom deals
   '12:12 Deal':      ['Chicken Tikka','Chicken Fajita','Chicken Supreme','Cheese Lover','Veg Lover','Sicilian Pizza'],
@@ -2545,6 +2551,9 @@ const DEAL_RECIPES = {
   '02 PIZZA DEAL': { pizzas: { count: 1, size: 'L' }, drink: 1 },
   '03 PIZZA DEAL': { pizzas: { count: 1, size: 'L' }, drink: 1 },
   '04 PIZZA DEAL': { pizzas: { count: 1, size: 'L' }, drink: 1 },
+  'New Year Premium': { pizzas: { count: 1, size: 'L' }, drink: 0 },
+  'New Year Crust':   { pizzas: { count: 1, size: 'L' }, drink: 0 },
+  'New Year Extreme': { pizzas: { count: 1, size: 'L' }, drink: 0 },
   '11:11 Deal':    { pizzas: { count: 1, size: 'L' }, drink: 0 },
   'Combo 1':       { extras: [['Zinger Burger', 1]] },
   'Combo 2':       { extras: [['Khameera Sandwich', 1]] },
@@ -2612,7 +2621,7 @@ function findRecipeName(name, ctx) {
 function resolveFlavor(fl, size, ctx) {
   const cands = [fl, String(fl).replace(/^(pan|premium|extreme|craft|deep dish)\s+/i, ''), 'Chicken ' + fl];
   for (const c of cands) {
-    const r = size ? findSizedRecipe(c, size, ctx) : findRecipeName(c, ctx);
+    const r = (size ? findSizedRecipe(c, size, ctx) : null) || findRecipeName(c, ctx);
     if (r) return r;
   }
   return null;
@@ -14261,6 +14270,7 @@ function start() {
 })();
 </script>
 
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
