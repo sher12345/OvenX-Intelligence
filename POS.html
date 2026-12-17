@@ -15913,6 +15913,12 @@ window.stkRepRecalcPOS = async function (cid) {
 (function () {
   'use strict';
   const TBL = 'pos_loss_excluded', LS = 'ovenx_loss_excluded';
+  // these two live inside the Stock script's own scope, so this script needs its own copies
+  const _exName = n => String(n == null ? '' : n).toLowerCase().replace(/\s+/g, ' ').trim();
+  const isEx = i => {
+    const s = new Set(readLocal()), id = i.ingredient_id != null ? i.ingredient_id : i.id, nm = _exName(i.itemname || i.name);
+    return (id != null && s.has(String(id))) || (nm !== '' && s.has('n:' + nm));
+  };
   const readLocal = () => { try { return JSON.parse(localStorage.getItem(LS) || '[]').map(String); } catch (e) { return []; } };
   const writeLocal = a => { try { localStorage.setItem(LS, JSON.stringify(a)); } catch (e) {} };
   const flagKey = () => 'ovenx_loss_excluded_synced_' + activeBranch;
