@@ -3096,7 +3096,11 @@ function startLiveReload() {
             }
           }
 
-          // If Kitchen marked it PAID, OUT, or VOIDED, remove it from the POS screen.
+          if (n.status === 'CANCELLED' && n.inventory_action === 'PENDING_RETURN' && n.branch === activeBranch) {
+  showToast('↩ Rider cancelled a delivery. Check the Held tab when the food is back.', 'error');
+  refreshHeldBadge();
+}
+// If Kitchen marked it PAID, OUT, or VOIDED, remove it from the POS screen.
           // Do NOT create a shift_transaction. The Kitchen Panel handles the cash entry!
           if (['OUT','PAID','VOIDED','RETURNED','CANCELLED','CLOSED'].includes(n.status)) {
             for (const tname in tableOrders) {
@@ -12944,9 +12948,12 @@ async function refreshHeldBadge(){
   const rows=await fetchHeld(); if(!rows) return;
   _heldRows=rows;
   const b=document.getElementById('badge-held'); if(!b) return;
-  if(rows.length){ b.textContent=rows.length; b.classList.add('show'); } else b.classList.remove('show');
+  const _ret=await fetchReturns(); if(_ret) _retRows=_ret;
+const _n=rows.length+(_ret?_ret.length:0);
+if(_n){ b.textContent=_n; b.classList.add('show'); } else b.classList.remove('show');
 }
 async function renderHeldView(){
+  renderReturnedDeliveries();
   const grid=document.getElementById('held-grid');
   grid.innerHTML='<div style="color:var(--text3);padding:24px;text-align:center;font-size:12px;grid-column:1/-1;">Loading…</div>';
   const rows=await fetchHeld();
@@ -13095,6 +13102,114 @@ async function assignHeldTo(orderId){
 }
 
 /* ═══════════════ INJECT UI (modals, tab, view) ═══════════════ */
+/* ═══════════════ RETURNED DELIVERIES (rider cancelled) ═══════════════ */
+let _retRows=[];
+
+async function fetchReturns(){
+  if(!sb) return null;
+  const {data,error}=await sb.from('kitchen_orders')
+    .select('id,items,location,customer_name,rider,cancel_reason,cancel_stage,cancelled_at,cancelled_by,branch')
+    .eq('branch',activeBranch).eq('status','CANCELLED').eq('inventory_action','PENDING_RETURN')
+    .order('cancelled_at',{ascending:true});
+  if(error){ console.warn('returns load failed:',error.message); return null; }
+  return data||[];
+}
+
+// "2x Zinger @ Rs 900 [note" -> {name, qty, price(unit), note}
+function _retParse(text){
+  const out=[];
+  String(text||'').replace(/\s*\[\s*Rider\s*:[^\]]*\]/gi,'').split('\n').forEach(raw=>{
+    const l=raw.trim(); if(!l) return;
+    const m=l.match(/^(\d+)\s*x\s+(.+?)\s+@\s+Rs\s+([\d,.]+)\s*(?:\[(.*))?$/i);
+    if(m){
+      const qty=parseInt(m[1],10), total=parseFloat(m[3].replace(/,/g,''))||0;
+      out.push({name:m[2].trim(), qty, price:Math.round(total/qty*100)/100,
+                note:(m[4]||'').replace(/\]+\s*$/,'').trim()});
+    } else if(out.length){
+      out[out.length-1].note=[out[out.length-1].note,l.replace(/\]+\s*$/,'').trim()].filter(Boolean).join(' ');
+    }
+  });
+  out.forEach(i=>{ if(/^(recall|smart add-on)$/i.test(i.note)) i.note=''; });
+  return out;
+}
+
+async function renderReturnedDeliveries(){
+  const box=document.getElementById('held-returns'); if(!box) return;
+  const rows=await fetchReturns();
+  if(!rows){ box.innerHTML=''; return; }
+  _retRows=rows;
+  if(!rows.length){ box.innerHTML=''; return; }
+  box.innerHTML=`<div style="font-size:13px;font-weight:800;color:var(--red);margin:0 0 8px;">↩ Returned by rider — decide for each order</div>
+  <div class="delivery-orders-grid" style="margin-bottom:18px;">`+rows.map(o=>{
+    const its=_retParse(o.items).map(i=>i.qty+'x '+_xcEsc(i.name)).join(', ');
+    return `<div class="delivery-card status-waiting" style="border-color:var(--red);">
+      <div class="dc-header"><div><div class="dc-id">${_xcEsc(o.rider||'Rider')} · ${o.cancel_stage==='ON_ROUTE'?'was on the way':'before pickup'}</div>
+        <div class="dc-timer held-timer" data-at="${o.cancelled_at}">00:00:00</div></div>
+        <span class="status-badge sb-waiting" style="background:rgba(231,76,60,.2);color:var(--red);">RETURNED</span></div>
+      <div class="dc-location">📍 ${_xcEsc(o.location||'—')}</div>
+      <div class="dc-items">${its||'—'}</div>
+      <div style="font-size:12px;color:var(--text2);margin:4px 0 8px;">Reason: ${_xcEsc(o.cancel_reason||'—')}</div>
+      <div class="dc-actions">
+        <button class="dc-btn green" onclick="resolveReturn('${o.id}','hold')">⏸ Hold</button>
+        <button class="dc-btn red" onclick="resolveReturn('${o.id}','waste')">🗑️ Waste</button>
+      </div></div>`;
+  }).join('')+`</div>`;
+}
+
+async function resolveReturn(id,mode){
+  const o=_retRows.find(x=>String(x.id)===String(id)); if(!o) return;
+  const pin=await askText('Food is back at the shop? Enter Admin PIN to '+(mode==='waste'?'waste':'hold')+' this order:');
+  if(pin===null) return;
+  if(pin!=='7530' && pin!=='2314'){ showToast('Wrong Admin PIN — cancelled','error'); return; }
+  let reason='Rider cancelled: '+(o.cancel_reason||'—');
+  if(mode==='waste'){
+    const r=await askText('Waste reason? (required)', o.cancel_reason||'');
+    if(r===null) return;
+    if(!r.trim()){ showToast('Reason is required','error'); return; }
+    reason=r.trim();
+  }
+  const items=_retParse(o.items);
+  if(!items.length){ showToast('Could not read items on this order','error'); return; }
+
+  // claim first, so two tills can't process the same order
+  const claim=await sbWrite('kitchen_orders','update',
+    {inventory_action:mode==='waste'?'WASTAGE':'HOLD', inventory_resolved_at:new Date().toISOString(), inventory_resolved_by:currentStaff},
+    {eq:[['id',id],['inventory_action','PENDING_RETURN']]});
+  if(!claim||claim.error||!claim.data||!claim.data.length){ showToast('Already processed by another till','error'); renderReturnedDeliveries(); return; }
+  const undo=()=>sbWrite('kitchen_orders','update',{inventory_action:'PENDING_RETURN',inventory_resolved_at:null,inventory_resolved_by:null},{eq:[['id',id]]});
+
+  const plan=_planItems(items.map((_,i)=>i),{items});   // drinks vs made food, same split as the void screen
+
+  if(mode==='hold'){
+    if(plan.foodItems.length){
+      const rows=plan.foodItems.map(f=>({ id:genId(), branch:activeBranch, item_name:f.name, price:f.price, qty:f.qty,
+        note:f.note, reason, held_by:currentStaff, from_table:o.location||'', from_type:'Delivery',
+        from_kitchen_order_id:o.id, status:'held' }));
+      const hr=await sbWrite('held_items','insert',rows);
+      if(hr&&hr.error){ await undo(); showToast('⚠️ Could not save held items — nothing changed','error'); return; }
+    }
+    // NO stock deduction: a delivery is only deducted when settled, and this one never was.
+    // The held food is deducted when it is assigned to an order that gets settled.
+    showToast('Moved to Held list ⏸','success');
+  } else {
+    if(plan.foodItems.length){
+      const wid=genId(), foodText=plan.foodItems.map(f=>f.qty+'x '+f.name).join(', ');
+      const wr=await sbWrite('shift_transactions','insert',[{
+        id:wid, branch:activeBranch, date:todayKey(), bill_no:'VOID-X'+genId().slice(0,6).toUpperCase(),
+        type:'Delivery', table_loc:o.location||'', items_text:foodText,
+        subtotal:plan.foodValue, total:-plan.foodValue, method:'void', staff:currentStaff,
+        customer_name:o.customer_name||'', return_reason:'WASTE: '+reason, kitchen_order_id:null }]);
+      if(wr&&wr.error){ await undo(); showToast('⚠️ Could not save waste — nothing changed','error'); return; }
+      completedOrders.push({ id:wid, billNo:'VOID', table:o.location, type:'Delivery', items:[], itemsText:foodText,
+        total:-plan.foodValue, method:'void', time:new Date(), staff:currentStaff, branch:activeBranch, returnReason:'WASTE: '+reason });
+      // made food thrown away: ingredients are gone and this order was never deducted, so deduct now (drinks excluded)
+      deductInventoryForSale({ id:wid, billNo:wid, type:'Delivery',
+        items:items.filter(it=>!_isBevName(it.name)).map(it=>({name:it.name,qty:it.qty,note:it.note})) });
+    }
+    showToast('Wasted — logged as void','error');
+  }
+  renderReturnedDeliveries(); refreshHeldBadge(); renderHeldView();
+}
 (function(){
   document.body.insertAdjacentHTML('beforeend',`
   <div class="modal-backdrop" id="void-choice-modal">
@@ -13139,6 +13254,7 @@ async function assignHeldTo(orderId){
         <button class="refresh-btn" onclick="renderHeldView()">↻ Refresh</button>
       </div>
       <div style="font-size:12px;color:var(--text3);margin-bottom:14px;">Made food waiting for an order. Assign it to any live order, or waste it. Timer turns red after 15 min.</div>
+      <div id="held-returns"></div>
       <div class="delivery-orders-grid" id="held-grid"></div>
     </div>
   </div>`);
