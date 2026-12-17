@@ -15908,21 +15908,47 @@ window.stkRepRecalcPOS = async function (cid) {
 <script id="exclude-sync">
 /* Exclude-from-loss ticks: shared through Supabase (table pos_loss_excluded), cached in localStorage.
    Keyed by ingredient NAME per branch, so every day / device / screen agrees.
-   v2: live realtime refresh, failed saves are queued and retried, errors are never silent. */
+   v3: visible status pill (bottom-left, click = self-test), read-back verification after every save,
+       local ticks are never wiped while the database has not yet been proven to work. */
 (function () {
   'use strict';
   const TBL = 'pos_loss_excluded', LS = 'ovenx_loss_excluded';
   const readLocal = () => { try { return JSON.parse(localStorage.getItem(LS) || '[]').map(String); } catch (e) { return []; } };
   const writeLocal = a => { try { localStorage.setItem(LS, JSON.stringify(a)); } catch (e) {} };
   const flagKey = () => 'ovenx_loss_excluded_synced_' + activeBranch;
+  const provenKey = () => 'ovenx_loss_excluded_proven_' + activeBranch;
   const pendKey = () => 'ovenx_loss_excluded_pending_' + activeBranch;
   const readPend = () => { try { return JSON.parse(localStorage.getItem(pendKey()) || '{}'); } catch (e) { return {}; } };
   const writePend = o => { try { localStorage.setItem(pendKey(), JSON.stringify(o)); } catch (e) {} };
+  const getFlag = k => { try { return localStorage.getItem(k) === '1'; } catch (e) { return false; } };
+  const setFlag = k => { try { localStorage.setItem(k, '1'); } catch (e) {} };
+  const errText = e => (e && (e.message || e.details || e.hint || e.code)) ? [e.code, e.message, e.details, e.hint].filter(Boolean).join(' | ') : String(e || 'unknown error');
+
+  // ---------- visible status pill ----------
+  let status = { ok: null, msg: 'not checked yet' };
+  function paint() {
+    let el = document.getElementById('exsync-pill');
+    const panel = document.getElementById('astock');
+    const show = !!(panel && panel.offsetParent !== null);
+    if (!el) {
+      if (!document.body) return;
+      el = document.createElement('div'); el.id = 'exsync-pill';
+      el.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:9999;max-width:min(560px,92vw);padding:8px 12px;border-radius:8px;font:600 12px Outfit,sans-serif;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.5);color:#fff;line-height:1.35;';
+      el.title = 'Click to run a sharing self-test';
+      el.onclick = () => selfTest();
+      document.body.appendChild(el);
+    }
+    el.style.display = show ? 'block' : 'none';
+    el.style.background = status.ok === true ? '#1e5e3a' : status.ok === false ? '#7a1f1f' : '#3a3f4b';
+    el.textContent = (status.ok === true ? 'OK - ' : status.ok === false ? 'FAILED - ' : '... ') + 'Exclude sync: ' + status.msg;
+  }
+  const setStatus = (ok, msg) => { status = { ok, msg }; paint(); };
+  setInterval(paint, 1500);
 
   let lastWarn = 0;
   const warn = msg => {
     const n = Date.now(); if (n - lastWarn < 10000) return; lastWarn = n;
-    showToast('Exclude tick NOT shared with other devices (' + msg + ') - run pos_loss_excluded.sql in Supabase', 'error');
+    showToast('Exclude tick NOT shared with other devices: ' + msg, 'error');
   };
 
   // update every Exclude checkbox on screen from the local cache
@@ -15938,11 +15964,13 @@ window.stkRepRecalcPOS = async function (cid) {
     const nc = document.querySelector('#astock-body tr[data-id] .stk-cph'); if (nc && window.stkCloseCalc) window.stkCloseCalc(nc);
   }
 
+  const upRow = nm => ({ branch: activeBranch, ing_key: 'n:' + nm, itemname: nm, updated_by: (typeof currentStaff !== 'undefined' ? currentStaff : ''), updated_at: new Date().toISOString() });
+
   async function flushPending() {
-    const pend = readPend(), names = Object.keys(pend);
-    for (const nm of names) {
+    const pend = readPend();
+    for (const nm of Object.keys(pend)) {
       const r = pend[nm]
-        ? await sb.from(TBL).upsert([{ branch: activeBranch, ing_key: 'n:' + nm, itemname: nm, updated_at: new Date().toISOString() }], { onConflict: 'branch,ing_key' })
+        ? await sb.from(TBL).upsert([upRow(nm)], { onConflict: 'branch,ing_key' })
         : await sb.from(TBL).delete().eq('branch', activeBranch).eq('ing_key', 'n:' + nm);
       if (r.error) throw r.error;
       delete pend[nm]; writePend(pend);
@@ -15950,28 +15978,41 @@ window.stkRepRecalcPOS = async function (cid) {
   }
 
   async function pull() {
-    if (!sb || !isOnline) return;
+    if (!sb) { setStatus(false, 'no database connection'); return; }
+    if (!isOnline) { setStatus(false, 'offline - using this device only'); return; }
     try {
-      await flushPending();                       // never lose a tick that failed to save earlier
+      await flushPending();
       const { data, error } = await sb.from(TBL).select('ing_key,itemname').eq('branch', activeBranch);
       if (error) throw error;
       const remote = new Map((data || []).map(r => [r.ing_key, r.itemname]));
-      let migrated = false;
-      try { migrated = localStorage.getItem(flagKey()) === '1'; } catch (e) {}
-      if (!migrated) {
+      if (remote.size) setFlag(provenKey());               // the database has returned rows: it works
+      const rows = [];
+      if (!getFlag(flagKey())) {
+        // first time on this device: upload ticks already made here (old id-based ones are mapped to names)
         const idName = {};
         (_stk.ingAll || []).forEach(i => { idName[String(i.id)] = i.name; });
         (_stk.closingItems || []).forEach(i => { if (!idName[String(i.ingredient_id)]) idName[String(i.ingredient_id)] = i.itemname; });
-        const rows = [];
         readLocal().forEach(k => {
           const nm = k.startsWith('n:') ? k.slice(2) : (idName[k] ? _exName(idName[k]) : '');
-          if (nm && !remote.has('n:' + nm)) { rows.push({ branch: activeBranch, ing_key: 'n:' + nm, itemname: nm, updated_at: new Date().toISOString() }); remote.set('n:' + nm, nm); }
+          if (nm && !remote.has('n:' + nm)) rows.push(nm);
         });
-        if (rows.length) { const r = await sb.from(TBL).upsert(rows, { onConflict: 'branch,ing_key' }); if (r.error) throw r.error; }
-        try { localStorage.setItem(flagKey(), '1'); } catch (e) {}
+      } else if (!remote.size && !getFlag(provenKey())) {
+        // database returned nothing and has never been proven to hold our ticks: do NOT wipe local, re-upload instead
+        readLocal().forEach(k => { if (k.startsWith('n:')) rows.push(k.slice(2)); });
       }
-      writeLocal([...remote.keys()]);             // database is the truth
-    } catch (e) { console.warn('exclude pull failed', e && e.message); warn((e && e.message) || 'pull failed'); }
+      if (rows.length) {
+        const r = await sb.from(TBL).upsert(rows.map(upRow), { onConflict: 'branch,ing_key' });
+        if (r.error) throw r.error;
+        rows.forEach(nm => remote.set('n:' + nm, nm));
+      }
+      setFlag(flagKey());
+      writeLocal([...remote.keys()]);                       // database is the truth
+      setStatus(true, 'shared with all devices (' + remote.size + ' excluded)');
+    } catch (e) {
+      console.warn('exclude pull failed', errText(e));
+      setStatus(false, errText(e) + ' - ticks are kept on this device only');
+      warn(errText(e));
+    }
   }
 
   async function push(on, name) {
@@ -15979,21 +16020,52 @@ window.stkRepRecalcPOS = async function (cid) {
     try {
       if (!isOnline) throw new Error('offline');
       const r = on
-        ? await sb.from(TBL).upsert([{ branch: activeBranch, ing_key: 'n:' + nm, itemname: nm, updated_by: (typeof currentStaff !== 'undefined' ? currentStaff : ''), updated_at: new Date().toISOString() }], { onConflict: 'branch,ing_key' })
+        ? await sb.from(TBL).upsert([upRow(nm)], { onConflict: 'branch,ing_key' })
         : await sb.from(TBL).delete().eq('branch', activeBranch).eq('ing_key', 'n:' + nm);
       if (r.error) throw r.error;
+      // read back: proves the row is really in the database and visible to other devices
+      const c = await sb.from(TBL).select('ing_key').eq('branch', activeBranch).eq('ing_key', 'n:' + nm);
+      if (c.error) throw c.error;
+      const there = !!(c.data && c.data.length);
+      if (on && !there) throw new Error('saved but cannot be read back - Supabase row-level-security (select policy) is blocking it');
+      if (!on && there) throw new Error('delete was not applied - Supabase row-level-security (delete policy) is blocking it');
+      if (on) setFlag(provenKey());
       const p = readPend(); if (nm in p) { delete p[nm]; writePend(p); }
+      setStatus(true, 'saved "' + nm + '" for all devices');
     } catch (e) {
-      console.warn('exclude push failed', e && e.message);
-      const p = readPend(); p[nm] = !!on; writePend(p);   // retried on next load / refresh
-      warn((e && e.message) || 'save failed');
+      console.warn('exclude push failed', errText(e));
+      const p = readPend(); p[nm] = !!on; writePend(p);      // retried on next load / refresh
+      setStatus(false, errText(e));
+      warn(errText(e));
+    }
+  }
+
+  async function selfTest() {
+    if (!sb) { showToast('Self-test: no database connection', 'error'); return; }
+    const key = '__selftest__' + Date.now();
+    let step = 'write';
+    try {
+      let r = await sb.from(TBL).upsert([{ branch: activeBranch, ing_key: key, itemname: 'selftest', updated_at: new Date().toISOString() }], { onConflict: 'branch,ing_key' });
+      if (r.error) throw r.error;
+      step = 'read';
+      r = await sb.from(TBL).select('ing_key').eq('branch', activeBranch).eq('ing_key', key);
+      if (r.error) throw r.error;
+      if (!r.data || !r.data.length) throw new Error('row written but not readable (select policy)');
+      step = 'delete';
+      r = await sb.from(TBL).delete().eq('branch', activeBranch).eq('ing_key', key);
+      if (r.error) throw r.error;
+      setStatus(true, 'self-test passed (write, read, delete all work)');
+      showToast('Exclude sync self-test passed', 'success');
+      pull().then(refreshDom);
+    } catch (e) {
+      setStatus(false, 'self-test failed at ' + step + ': ' + errText(e));
+      showToast('Self-test failed at ' + step + ': ' + errText(e), 'error');
     }
   }
 
   let subscribed = false;
   function subscribe() {
     if (subscribed || !sb) return; subscribed = true;
-    // no row filter: Supabase cannot filter DELETE events, and this table is tiny
     sb.channel('loss-excluded-live')
       .on('postgres_changes', { event: '*', schema: 'public', table: TBL }, async () => { await pull(); refreshDom(); })
       .subscribe();
@@ -16014,7 +16086,6 @@ window.stkRepRecalcPOS = async function (cid) {
     return out;
   };
 
-  // also re-pull when the tab/app comes back to the foreground (phones sleep the websocket)
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'visible' && document.getElementById('astock-body')) { await pull(); refreshDom(); }
   });
