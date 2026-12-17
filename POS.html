@@ -15907,26 +15907,58 @@ window.stkRepRecalcPOS = async function (cid) {
 
 <script id="exclude-sync">
 /* Exclude-from-loss ticks: shared through Supabase (table pos_loss_excluded), cached in localStorage.
-   Keyed by ingredient NAME per branch, so every day / device / screen agrees. */
+   Keyed by ingredient NAME per branch, so every day / device / screen agrees.
+   v2: live realtime refresh, failed saves are queued and retried, errors are never silent. */
 (function () {
   'use strict';
   const TBL = 'pos_loss_excluded', LS = 'ovenx_loss_excluded';
-  let warned = false;
-  const warn = () => { if (!warned) { warned = true; showToast('Exclude ticks saved on this device only — run the pos_loss_excluded SQL in Supabase', 'error'); } };
   const readLocal = () => { try { return JSON.parse(localStorage.getItem(LS) || '[]').map(String); } catch (e) { return []; } };
   const writeLocal = a => { try { localStorage.setItem(LS, JSON.stringify(a)); } catch (e) {} };
   const flagKey = () => 'ovenx_loss_excluded_synced_' + activeBranch;
+  const pendKey = () => 'ovenx_loss_excluded_pending_' + activeBranch;
+  const readPend = () => { try { return JSON.parse(localStorage.getItem(pendKey()) || '{}'); } catch (e) { return {}; } };
+  const writePend = o => { try { localStorage.setItem(pendKey(), JSON.stringify(o)); } catch (e) {} };
+
+  let lastWarn = 0;
+  const warn = msg => {
+    const n = Date.now(); if (n - lastWarn < 10000) return; lastWarn = n;
+    showToast('Exclude tick NOT shared with other devices (' + msg + ') - run pos_loss_excluded.sql in Supabase', 'error');
+  };
+
+  // update every Exclude checkbox on screen from the local cache
+  function refreshDom() {
+    if (!document.getElementById('astock-body')) return;
+    if (typeof _stk !== 'undefined' && _stk.view !== 'close') { try { window.stkRender(); } catch (e) {} return; }
+    document.querySelectorAll('input.ex-cb').forEach(cb => {
+      const x = isEx({ id: cb.dataset.id, name: cb.dataset.name }); cb.checked = x;
+      const r = cb.closest('tr');
+      if (r && (r.dataset.iid || r.dataset.id)) r.style.opacity = x ? '.55' : '';
+      if (r && r.dataset.iid) { r.dataset.ex = x ? 1 : 0; r.dataset.x = x ? 0 : r.dataset.rx; }
+    });
+    const nc = document.querySelector('#astock-body tr[data-id] .stk-cph'); if (nc && window.stkCloseCalc) window.stkCloseCalc(nc);
+  }
+
+  async function flushPending() {
+    const pend = readPend(), names = Object.keys(pend);
+    for (const nm of names) {
+      const r = pend[nm]
+        ? await sb.from(TBL).upsert([{ branch: activeBranch, ing_key: 'n:' + nm, itemname: nm, updated_at: new Date().toISOString() }], { onConflict: 'branch,ing_key' })
+        : await sb.from(TBL).delete().eq('branch', activeBranch).eq('ing_key', 'n:' + nm);
+      if (r.error) throw r.error;
+      delete pend[nm]; writePend(pend);
+    }
+  }
 
   async function pull() {
     if (!sb || !isOnline) return;
     try {
+      await flushPending();                       // never lose a tick that failed to save earlier
       const { data, error } = await sb.from(TBL).select('ing_key,itemname').eq('branch', activeBranch);
       if (error) throw error;
       const remote = new Map((data || []).map(r => [r.ing_key, r.itemname]));
       let migrated = false;
       try { migrated = localStorage.getItem(flagKey()) === '1'; } catch (e) {}
       if (!migrated) {
-        // first time on this device: upload the ticks already made here (old id-based ones are mapped to names)
         const idName = {};
         (_stk.ingAll || []).forEach(i => { idName[String(i.id)] = i.name; });
         (_stk.closingItems || []).forEach(i => { if (!idName[String(i.ingredient_id)]) idName[String(i.ingredient_id)] = i.itemname; });
@@ -15938,18 +15970,33 @@ window.stkRepRecalcPOS = async function (cid) {
         if (rows.length) { const r = await sb.from(TBL).upsert(rows, { onConflict: 'branch,ing_key' }); if (r.error) throw r.error; }
         try { localStorage.setItem(flagKey(), '1'); } catch (e) {}
       }
-      writeLocal([...remote.keys()]);   // database is the truth from now on
-    } catch (e) { console.warn('exclude pull failed', e && e.message); warn(); }
+      writeLocal([...remote.keys()]);             // database is the truth
+    } catch (e) { console.warn('exclude pull failed', e && e.message); warn((e && e.message) || 'pull failed'); }
   }
 
   async function push(on, name) {
     const nm = _exName(name); if (!nm || !sb) return;
     try {
+      if (!isOnline) throw new Error('offline');
       const r = on
         ? await sb.from(TBL).upsert([{ branch: activeBranch, ing_key: 'n:' + nm, itemname: nm, updated_by: (typeof currentStaff !== 'undefined' ? currentStaff : ''), updated_at: new Date().toISOString() }], { onConflict: 'branch,ing_key' })
         : await sb.from(TBL).delete().eq('branch', activeBranch).eq('ing_key', 'n:' + nm);
       if (r.error) throw r.error;
-    } catch (e) { console.warn('exclude push failed', e && e.message); warn(); }
+      const p = readPend(); if (nm in p) { delete p[nm]; writePend(p); }
+    } catch (e) {
+      console.warn('exclude push failed', e && e.message);
+      const p = readPend(); p[nm] = !!on; writePend(p);   // retried on next load / refresh
+      warn((e && e.message) || 'save failed');
+    }
+  }
+
+  let subscribed = false;
+  function subscribe() {
+    if (subscribed || !sb) return; subscribed = true;
+    // no row filter: Supabase cannot filter DELETE events, and this table is tiny
+    sb.channel('loss-excluded-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: TBL }, async () => { await pull(); refreshDom(); })
+      .subscribe();
   }
 
   const origToggle = window.stkToggleEx;
@@ -15963,7 +16010,13 @@ window.stkRepRecalcPOS = async function (cid) {
   window.stkLoad = async function () {
     const out = await origLoad.apply(this, arguments);
     await pull();
+    subscribe();
     return out;
   };
+
+  // also re-pull when the tab/app comes back to the foreground (phones sleep the websocket)
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible' && document.getElementById('astock-body')) { await pull(); refreshDom(); }
+  });
 })();
 </script>
