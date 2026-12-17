@@ -15966,14 +15966,49 @@ window.stkRepRecalcPOS = async function (cid) {
 
   const upRow = nm => ({ branch: activeBranch, ing_key: 'n:' + nm, itemname: nm, updated_by: (typeof currentStaff !== 'undefined' ? currentStaff : ''), updated_at: new Date().toISOString() });
 
+  // ---------- bottom toast: syncing / saved / failed ----------
+  let inflight = 0, failed = false, toastTimer = null;
+  function syncToast(kind, msg) {
+    if (!document.body) return;
+    let el = document.getElementById('exsync-toast');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'exsync-toast';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:10000;width:max-content;max-width:92vw;padding:10px 18px;border-radius:999px;font:600 13px Outfit,sans-serif;color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.5);pointer-events:none;transition:opacity .25s;';
+      document.body.appendChild(el);
+    }
+    clearTimeout(toastTimer);
+    el.style.background = { busy: '#b9770e', ok: '#1e8449', err: '#a93226' }[kind];
+    el.textContent = { busy: '⏳ ', ok: '✅ ', err: '⚠️ ' }[kind] + msg;
+    el.style.opacity = '1';
+    if (kind !== 'busy') toastTimer = setTimeout(() => { el.style.opacity = '0'; }, kind === 'ok' ? 2500 : 6000);
+  }
+  function syncStart(msg) { if (!inflight) failed = false; inflight++; syncToast('busy', msg); }
+  function syncEnd(ok) {
+    inflight--; if (!ok) failed = true;
+    if (inflight > 0) return;
+    if (failed) syncToast('err', 'Not saved online yet. Kept on this device, will retry.');
+    else syncToast('ok', 'Saved');
+  }
+
+  let rev = 0;   // bumps on every tick and every finished save, so pull() can tell its data is stale
+
   async function flushPending() {
     const pend = readPend();
+    if (!Object.keys(pend).length || inflight) return flushRows(pend);
+    syncStart('Syncing your changes...');
+    try { await flushRows(pend); syncEnd(true); } catch (e) { syncEnd(false); throw e; }
+  }
+
+  async function flushRows(pend) {
     for (const nm of Object.keys(pend)) {
       const r = pend[nm]
         ? await sb.from(TBL).upsert([upRow(nm)], { onConflict: 'branch,ing_key' })
         : await sb.from(TBL).delete().eq('branch', activeBranch).eq('ing_key', 'n:' + nm);
       if (r.error) throw r.error;
-      delete pend[nm]; writePend(pend);
+      const cur = readPend();
+      if (cur[nm] === pend[nm]) { delete cur[nm]; writePend(cur); }
+      rev++;
     }
   }
 
@@ -15982,8 +16017,10 @@ window.stkRepRecalcPOS = async function (cid) {
     if (!isOnline) { setStatus(false, 'offline - using this device only'); return; }
     try {
       await flushPending();
+      const startRev = rev;
       const { data, error } = await sb.from(TBL).select('ing_key,itemname').eq('branch', activeBranch);
       if (error) throw error;
+      if (rev !== startRev) return pull();                 // a tick changed while we were reading: read again
       const remote = new Map((data || []).map(r => [r.ing_key, r.itemname]));
       if (remote.size) setFlag(provenKey());               // the database has returned rows: it works
       const rows = [];
@@ -16006,6 +16043,7 @@ window.stkRepRecalcPOS = async function (cid) {
         rows.forEach(nm => remote.set('n:' + nm, nm));
       }
       setFlag(flagKey());
+      Object.entries(readPend()).forEach(([nm, on]) => { if (on) remote.set('n:' + nm, nm); else remote.delete('n:' + nm); });  // unsaved ticks win
       writeLocal([...remote.keys()]);                       // database is the truth
       setStatus(true, 'shared with all devices (' + remote.size + ' excluded)');
     } catch (e) {
@@ -16016,7 +16054,11 @@ window.stkRepRecalcPOS = async function (cid) {
   }
 
   async function push(on, name) {
-    const nm = _exName(name); if (!nm || !sb) return;
+    const nm = _exName(name); if (!nm) return;
+    // remember the tick BEFORE sending it, so a refresh in the middle of the save cannot lose it
+    const p0 = readPend(); p0[nm] = !!on; writePend(p0); rev++;
+    if (!sb) return;
+    syncStart('Saving...');
     try {
       if (!isOnline) throw new Error('offline');
       const r = on
@@ -16030,13 +16072,15 @@ window.stkRepRecalcPOS = async function (cid) {
       if (on && !there) throw new Error('saved but cannot be read back - Supabase row-level-security (select policy) is blocking it');
       if (!on && there) throw new Error('delete was not applied - Supabase row-level-security (delete policy) is blocking it');
       if (on) setFlag(provenKey());
-      const p = readPend(); if (nm in p) { delete p[nm]; writePend(p); }
+      const p = readPend(); if (p[nm] === !!on) { delete p[nm]; writePend(p); }
+      rev++;
       setStatus(true, 'saved "' + nm + '" for all devices');
+      syncEnd(true);
     } catch (e) {
       console.warn('exclude push failed', errText(e));
-      const p = readPend(); p[nm] = !!on; writePend(p);      // retried on next load / refresh
+      // the tick is already in the pending list: retried on next load / refresh
       setStatus(false, errText(e));
-      warn(errText(e));
+      syncEnd(false);
     }
   }
 
