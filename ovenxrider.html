@@ -612,7 +612,7 @@ async function cancelOrder(id){const r=await ask({title:'Why is this order being
 opts:[...['Customer not available','Customer refused order','Wrong address','Customer called to cancel'].map(l=>({label:l,val:l,fill:true})),{label:'Continue',val:1,cls:'red'}]});
 if(!r||r===''||r==='1')return;
 if(!await ask({title:'Report this order as cancelled?',sub:'Reason: '+r+'. This will notify the office.',opts:[{label:'Yes, report cancellation',val:1,cls:'red'}]}))return;
-try{await sb.from('kitchen_orders').update({status:'CANCELLED',cancel_reason:r,cancelled_at:new Date().toISOString(),cancelled_by:riderName}).eq('id',id);showToast('Order reported as cancelled','error');loadOrders()}catch(e){showToast('Error: '+e.message,'error')}}
+try{const o=_act.find(x=>String(x.id)===String(id))||{}; const{error}=await sb.from('kitchen_orders').update({status:'CANCELLED',cancel_reason:r,cancelled_at:new Date().toISOString(),cancelled_by:riderName,cancel_stage:o.status==='DELIVERING'?'ON_ROUTE':'BEFORE_PICKUP'}).eq('id',id).in('status',['ASSIGNED','DELIVERING']); if(error)throw error;showToast('Cancelled. Bring the food back to the shop','error');loadOrders()}catch(e){showToast('Error: '+e.message,'error')}}
 function directCall(p){window.open('tel:'+p,'_self')}
 function openWhatsApp(p){let w=p.replace(/\D/g,'');if(w.startsWith('0'))w='92'+w.slice(1);if(w.startsWith('3')&&w.length===10)w='92'+w;if(!w.startsWith('92')&&!w.startsWith('9'))w='92'+w;window.open('https://wa.me/'+w,'_blank')}
 function openMaps(id){const o=_act.find(x=>String(x.id)===String(id));if(!o)return;
