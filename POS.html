@@ -13064,48 +13064,131 @@ async function openHeldAssign(id, showAll){
   }).join('');
 }
 
+/* ── Replace-on-assign helpers ── */
+const _haBase = s => String(s||'').replace(/\s*\(food only\)\s*$/i,'').trim().toLowerCase();
+const _haLineRe = /^(\s*)(\d+)(\s*x\s+)(.+?)(\s+@\s+Rs\s+)([\d,.]+)(.*)$/i;
+
+// raw / food-only totals of an items TEXT (what the kitchen row currently holds)
+function _haSumText(text){
+  let raw=0, food=0, taxable=0;
+  String(text||'').split('\n').forEach(l=>{
+    const m=l.match(_haLineRe); if(!m) return;
+    const t=parseFloat(m[6].replace(/,/g,''))||0; raw+=t;
+    if(!_isBevName(m[4])){ food+=t; if(!/dip/i.test(m[4])) taxable+=t; }   // dips carry no tax
+  });
+  return {raw,food,taxable};
+}
+// take up to `want` units of item `base` OUT of an items text (delivery orders live as text)
+function _haTakeFromText(text, base, want){
+  const lines=String(text||'').split('\n'), out=[]; let took=0, unit=0;
+  for(let i=0;i<lines.length;i++){
+    const m=lines[i].match(_haLineRe);
+    if(m && took<want && _haBase(m[4])===base){
+      const q=parseInt(m[2],10), tot=parseFloat(m[6].replace(/,/g,''))||0, u=q?tot/q:0;
+      const t=Math.min(want-took,q); took+=t; unit=unit||u;
+      const left=q-t;
+      if(left>0) out.push(`${m[1]}${left}${m[3]}${m[4]}${m[5]}${Math.round(u*left)}${m[7]}`);
+      else { while(i+1<lines.length && lines[i+1].trim()!=='' && !_haLineRe.test(lines[i+1])) i++; } // drop its note lines too
+      continue;
+    }
+    out.push(lines[i]);
+  }
+  return {text:out.join('\n'), took, unit};
+}
+// same, for a table order's items ARRAY (works on copies)
+function _haTakeFromItems(items, base, want){
+  let took=0, unit=0;
+  for(const it of items){
+    if(took>=want) break;
+    if(it.returned||it.heldItem||_haBase(it.name)!==base) continue;
+    const t=Math.min(want-took,it.qty); took+=t; unit=unit||it.price; it.qty-=t;
+  }
+  return {took, unit, items:items.filter(it=>it.qty>0)};
+}
+
 async function assignHeldTo(orderId){
   const r=_heldRows.find(x=>x.id===_haId), o=_haOrders.find(x=>x.id===orderId);
   if(!r||!o) return;
   const pct=_haPct();
   const unit=Math.round(Number(r.price)*(1-pct/100));
-  const note=[r.note,'Held item'+(pct?' · '+pct+'% off':'')].filter(Boolean).join(' | ');
-  const addVal=unit*r.qty;
+  const base=_haBase(r.item_name);
+  const tname=Object.keys(tableOrders).find(t=>tableOrders[t].id===orderId||tableOrders[t].webOrderId===orderId);
+  const ord=tname?tableOrders[tname]:null;
 
-  // claim first so two tills can't assign the same item
-  const claim=await sbWrite('held_items','update',{
-    status:'assigned', assigned_to:o.type+' '+(o.location||''), assigned_at:new Date().toISOString(),
-    assigned_by:currentStaff, disc_pct:pct, final_price:unit },{eq:[['id',r.id],['status','held']]});
+  // 1) work out (on copies) how much of this item the order already has → that part is REPLACED, not added
+  let res;
+  if(ord){
+    let src=ord.items||[];
+    if(ord.fromWeb && !src.length) src=parseItemsFromText(o.items,o.subtotal,ord.type==='Dine-In');
+    res=_haTakeFromItems(src.map(i=>({...i})),base,r.qty);
+  } else res=_haTakeFromText(o.items,base,r.qty);
+  const rq=res.took, replaced=rq>0;
+  const useQty=replaced?rq:r.qty;                 // no matching line → old behaviour: add whole item as extra
+  const addVal=unit*useQty, remVal=replaced?Math.round(res.unit*rq):0;
+
+  // 2) claim the held row first so two tills can't take it (partial use keeps the remainder held)
+  const nowIso=new Date().toISOString();
+  const af={ status:'assigned', assigned_to:o.type+' '+(o.location||''), assigned_at:nowIso, assigned_by:currentStaff, disc_pct:pct, final_price:unit };
+  let claim, auditId=null;
+  if(useQty>=r.qty){
+    claim=await sbWrite('held_items','update',af,{eq:[['id',r.id],['status','held']]});
+  } else {
+    claim=await sbWrite('held_items','update',{qty:r.qty-useQty},{eq:[['id',r.id],['status','held'],['qty',r.qty]]});
+    if(claim&&!claim.error&&claim.data&&claim.data.length){
+      auditId=genId();
+      const ar=await sbWrite('held_items','insert',[{...r,...af,id:auditId,qty:useQty}]);
+      if(ar&&ar.error){ await sbWrite('held_items','update',{qty:r.qty},{eq:[['id',r.id]]}); claim={error:ar.error}; }
+    }
+  }
   if(!claim||claim.error||!claim.data||!claim.data.length){ showToast('This item was already taken','error'); closeModal('held-assign-modal'); renderHeldView(); return; }
 
   try{
-    const tname=Object.keys(tableOrders).find(t=>tableOrders[t].id===orderId||tableOrders[t].webOrderId===orderId);
+    const note=[r.note,'Held item'+(pct?' · '+pct+'% off':'')].filter(Boolean).join(' | ');
+    const heldLine={ name:r.item_name, price:unit, qty:useQty, note, heldItem:true, origPrice:Number(r.price), itemDiscPct:pct };
     let itemsText;
-    if(tname){
-      const ord=tableOrders[tname];
-      if(ord.fromWeb && !(ord.items&&ord.items.length)) ord.items=parseItemsFromText(o.items,o.subtotal,ord.type==='Dine-In');
-      ord.items=ord.items||[];
-      ord.items.push({ name:r.item_name, price:unit, qty:r.qty, note, heldItem:true, origPrice:Number(r.price), itemDiscPct:pct });
+    if(ord){
+      ord.items=res.items; ord.items.push(heldLine);
       // NOT flagged addedAfterKOT — it's already made, kitchen must not remake it
       await _saveActiveTable(tname,ord);
       if(currentOrder.table===tname) currentOrder={...ord,table:tname};
       itemsText=ord.items.filter(i=>!i.returned).map(i=>`${i.qty}x ${i.name} @ Rs ${i.price*i.qty}${i.note?' ['+i.note+']':''}`).join('\n');
     } else {
-      // Delivery (lives in Kitchen Panel / Fleet): append to the kitchen order text
-      itemsText=(o.items?o.items+'\n':'')+`${r.qty}x ${r.item_name} @ Rs ${addVal} [${note}]`;
+      const keep=replaced?res.text:(o.items||'');
+      itemsText=(keep?keep+'\n':'')+`${useQty}x ${r.item_name} @ Rs ${addVal} [${note}]`;
     }
+    // 3) money: replaced units swap price, extra units add. Tax follows the food value; service charge on
+    //    dine-in is recalculated from the items at payment, so the item list above already fixes it.
     const oldSub=Number(o.subtotal)||0, oldTax=Number(o.tax)||0;
-    const newTax=(oldTax>0&&oldSub>0)?oldTax+Math.round(addVal*oldTax/oldSub):oldTax;
-    const up=await sbWrite('kitchen_orders','update',{ items:itemsText, subtotal:oldSub+addVal, tax:newTax },{eq:[['id',orderId]]});
+    let newSub, newTax; const extra={};
+    if(replaced){
+      const s=_haSumText(o.items), d=addVal-remVal, isDip=/dip/i.test(r.item_name);
+      newSub=s.raw>0?Math.round(oldSub*(s.raw+d)/s.raw):oldSub+d;
+      newTax=(oldTax>0&&!isDip&&s.taxable>0)?Math.round(oldTax*(s.taxable+d)/s.taxable):oldTax;
+      if(d!==0){   // price changed (held item had a % off) → keep the order's discount columns in step
+        const {data:ex,error:exErr}=await sb.from('kitchen_orders').select('discount,eligible_subtotal').eq('id',orderId).maybeSingle();
+        if(!exErr&&ex){
+          const elig=Number(ex.eligible_subtotal)||0, disc=Number(ex.discount)||0;
+          if(elig>0){ extra.eligible_subtotal=Math.max(0,Math.round(elig+d)); if(disc>0) extra.discount=Math.max(0,Math.round(disc*(elig+d)/elig)); }
+          else if(disc>0&&s.food>0) extra.discount=Math.max(0,Math.round(disc*(s.food+d)/s.food));
+        }
+      }
+    } else {
+      newSub=oldSub+addVal;
+      newTax=(oldTax>0&&oldSub>0)?oldTax+Math.round(addVal*oldTax/oldSub):oldTax;
+    }
+    newSub=Math.max(0,newSub); newTax=Math.max(0,newTax);
+    const up=await sbWrite('kitchen_orders','update',{ items:itemsText, subtotal:newSub, tax:newTax, ...extra },{eq:[['id',orderId]]});
     if(up&&up.error) throw new Error(up.error);
   }catch(e){
     console.error(e);
-    await sbWrite('held_items','update',{status:'held',assigned_to:null,assigned_by:null,assigned_at:null},{eq:[['id',r.id]]});
+    if(auditId){ await sbWrite('held_items','delete',null,{eq:[['id',auditId]]}); await sbWrite('held_items','update',{qty:r.qty},{eq:[['id',r.id]]}); }
+    else await sbWrite('held_items','update',{status:'held',assigned_to:null,assigned_by:null,assigned_at:null},{eq:[['id',r.id]]});
     showToast('⚠️ Could not assign — item put back on hold','error');
     closeModal('held-assign-modal'); renderHeldView(); return;
   }
   closeModal('held-assign-modal');
-  showToast('Assigned to '+(o.location||o.type)+(pct?' ('+pct+'% off)':'')+' ✅','success');
+  const left=r.qty-useQty;
+  showToast((replaced?'Replaced '+rq+'x on ':'Added to ')+(o.location||o.type)+(pct?' ('+pct+'% off)':'')+(left>0?' · '+left+' still held':'')+' ✅','success');
   renderHeldView(); renderTableMap();
 }
 
@@ -13236,7 +13319,7 @@ async function confirmReassign(i) {
   // guarded: only while still CANCELLED and waiting (PENDING_RETURN) or on HOLD
   const { data: upd, error } = await sb.from('kitchen_orders').update({
       status: 'ASSIGNED', assigned_rider: r.id, rider_name: r.name, rider: r.name, assigned_at: now,
-      delivery_started_at: null,
+      delivery_started_at: now,
       inventory_action: null, inventory_resolved_at: now, inventory_resolved_by: currentStaff
     }).eq('id', id).eq('status', 'CANCELLED').in('inventory_action', ['PENDING_RETURN', 'HOLD']).select();
   if (error || !upd || !upd.length) {
