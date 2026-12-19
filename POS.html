@@ -12973,6 +12973,7 @@ async function renderHeldView(){
       <span class="dc-total">Rs ${Math.round(Number(r.price)*r.qty)}</span></div>
       <div class="dc-actions">
         <button class="dc-btn green" onclick="openHeldAssign('${r.id}')">📌 Assign</button>
+        ${(r.from_kitchen_order_id && r.from_type==='Delivery')?`<button class="dc-btn blue" onclick="openReassign('${r.from_kitchen_order_id}')">🔁 Reassign order</button>`:''}
         <button class="dc-btn red" onclick="wasteHeld('${r.id}')">🗑️ Waste</button>
       </div>
     </div>`).join('');
@@ -13028,7 +13029,7 @@ function haPreview(){
   const pct=_haPct(), full=Math.round(Number(r.price)*r.qty), unit=Math.round(Number(r.price)*(1-pct/100));
   document.getElementById('ha-preview').textContent = pct ? `${pct}% off → Rs ${unit*r.qty}  (was Rs ${full})` : 'Full price: Rs '+full;
 }
-async function openHeldAssign(id){
+async function openHeldAssign(id, showAll){
   const r=_heldRows.find(x=>x.id===id); if(!r) return;
   _haId=id;
   document.getElementById('ha-sub').textContent=r.qty+'x '+r.item_name;
@@ -13041,10 +13042,17 @@ async function openHeldAssign(id){
     .select('id,type,location,items,status,subtotal,tax,delivery_fee,created_at,customer_name,kot_no')
     .eq('branch',activeBranch).in('status',['WAITING','PREPARING','READY']).order('created_at',{ascending:false}).limit(60);
   if(error){ box.innerHTML='<div style="padding:18px;text-align:center;color:var(--red);">Could not load live orders</div>'; return; }
-  _haOrders=data||[];
-  if(!_haOrders.length){ box.innerHTML='<div style="padding:18px;text-align:center;color:var(--text3);font-size:12px;">No live orders. (Orders appear here once sent to kitchen.)</div>'; return; }
+  // only orders that contain this same item (unless "show all" was tapped)
+  const base=String(r.item_name).replace(/\s*\(food only\)\s*$/i,'').trim().toLowerCase();
+  const all=data||[];
+  const same=all.filter(o=>String(o.items||'').toLowerCase().includes(base));
+  _haOrders=showAll?all:same;
+  const note=showAll
+    ? `<div style="font-size:11px;color:var(--text3);margin-bottom:8px;">Showing all live orders · <a href="#" onclick="openHeldAssign('${id}',false);return false;" style="color:var(--gold);">only orders with ${_xcEsc(base)}</a></div>`
+    : `<div style="font-size:11px;color:var(--text3);margin-bottom:8px;">Showing only orders that contain <b>${_xcEsc(base)}</b> · <a href="#" onclick="openHeldAssign('${id}',true);return false;" style="color:var(--gold);">show all orders</a></div>`;
+  if(!_haOrders.length){ box.innerHTML=note+`<div style="padding:18px;text-align:center;color:var(--text3);font-size:12px;">${showAll?'No live orders.':'No live order contains this item.'}</div>`; return; }
   const cls={'Dine-In':'otb-dinein','Takeaway':'otb-takeaway','Delivery':'otb-delivery'};
-  box.innerHTML=_haOrders.map(o=>{
+  box.innerHTML=note+_haOrders.map(o=>{
     const age=Math.floor((Date.now()-new Date(o.created_at))/60000);
     const items=String(o.items||'').split('\n').slice(0,3).map(l=>l.replace(/\s*@\s*Rs\s*[\d,]+.*$/,'').trim()).filter(Boolean).join(', ');
     return `<div onclick="assignHeldTo('${o.id}')" style="cursor:pointer;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:7px;">
@@ -13150,12 +13158,100 @@ async function renderReturnedDeliveries(){
       <div class="dc-items">${its||'—'}</div>
       <div style="font-size:12px;color:var(--text2);margin:4px 0 8px;">Reason: ${_xcEsc(o.cancel_reason||'—')}</div>
       <div class="dc-actions">
+        <button class="dc-btn blue" onclick="openReassign('${o.id}')">🔁 Reassign</button>
         <button class="dc-btn green" onclick="resolveReturn('${o.id}','hold')">⏸ Hold</button>
         <button class="dc-btn red" onclick="resolveReturn('${o.id}','waste')">🗑️ Waste</button>
       </div></div>`;
   }).join('')+`</div>`;
 }
+/* ═══════════════ REASSIGN A RETURNED DELIVERY TO A RIDER (v2) ═══════════════ */
+let _raOrderId = null, _raOrder = null, _raRiders = [];
+const _raNorm = p => { let d = String(p||'').replace(/\D/g,''); if (d.startsWith('92')) d = d.slice(2); if (d.startsWith('0')) d = d.slice(1); return d; };
 
+async function openReassign(id) {
+  // works for orders still in "Returned by rider" AND for ones already moved to Held
+  let o = _retRows.find(x => String(x.id) === String(id));
+  if (!o) {
+    const { data } = await sb.from('kitchen_orders').select('id,location,customer_name,rider,items,status,inventory_action').eq('id', id).maybeSingle();
+    o = data;
+  }
+  if (!o) { showToast('Order not found', 'error'); return; }
+  _raOrderId = id; _raOrder = o; _raRiders = [];
+  document.getElementById('ra-modal')?.remove();
+  const el = document.createElement('div'); el.className = 'modal-backdrop open'; el.id = 'ra-modal';
+  el.innerHTML = `<div class="modal-box" style="max-width:440px;">
+    <div class="modal-title">🔁 Reassign to Rider</div>
+    <div class="modal-sub">📍 ${_xcEsc(o.location||'—')}${o.customer_name ? ' · 👤 ' + _xcEsc(o.customer_name) : ''}<br>Same order, same bill — no need to punch it again.</div>
+    <div id="ra-list" style="max-height:320px;overflow-y:auto;"><div style="padding:18px;text-align:center;color:var(--text3);font-size:12px;">Loading riders…</div></div>
+    <button class="modal-cancel" style="width:100%;margin-top:10px;" onclick="document.getElementById('ra-modal').remove()">Cancel</button>
+  </div>`;
+  document.body.appendChild(el);
+  const list = document.getElementById('ra-list');
+
+  const start = new Date(); if (start.getHours() < 6) start.setDate(start.getDate() - 1); start.setHours(6,0,0,0);
+  const { data, error } = await sb.from('rider_attendance').select('*')
+    .gte('punched_in', start.toISOString()).order('punched_in', { ascending: false });
+  if (error) { list.innerHTML = '<div style="padding:18px;text-align:center;color:var(--red);">Could not load riders</div>'; return; }
+
+  const byPhone = new Map();
+  (data || []).forEach(r => {
+    if (r.status === 'off-duty') return;
+    if (r.branch && r.branch !== activeBranch && r.branch !== 'BOTH') return;
+    const k = _raNorm(r.phone) || ('id-' + r.id);
+    const cur = byPhone.get(k);
+    if (!cur || (r.status === 'on-duty' && cur.status !== 'on-duty')) byPhone.set(k, r);
+  });
+  _raRiders = [...byPhone.values()];
+  if (!_raRiders.length) { list.innerHTML = '<div style="padding:18px;text-align:center;color:var(--text3);font-size:12px;">No riders punched in. Punch a rider in first.</div>'; return; }
+
+  const { data: act } = await sb.from('kitchen_orders').select('assigned_rider')
+    .in('status', ['ASSIGNED','DELIVERING']).in('assigned_rider', _raRiders.map(r => r.id));
+  const cnt = {}; (act || []).forEach(a => cnt[a.assigned_rider] = (cnt[a.assigned_rider] || 0) + 1);
+
+  list.innerHTML = _raRiders.map((r, i) => `
+    <div onclick="confirmReassign(${i})" style="cursor:pointer;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:7px;display:flex;justify-content:space-between;align-items:center;">
+      <span style="font-weight:800;">🛵 ${_xcEsc(r.name || 'Rider')}</span>
+      <span style="font-size:11px;color:var(--text3);">${cnt[r.id] || 0} active order(s)${r.name === o.rider ? ' · previous rider' : ''}</span>
+    </div>`).join('');
+}
+
+async function confirmReassign(i) {
+  const r = _raRiders[i], id = _raOrderId, o = _raOrder; if (!r || !id || !o) return;
+
+  // If the order was already put on Hold, check its held food is all still here
+  let warn = '';
+  try {
+    const { data: held } = await sb.from('held_items').select('qty').eq('from_kitchen_order_id', id).eq('status', 'held');
+    const heldQty = (held || []).reduce((s, h) => s + (Number(h.qty) || 0), 0);
+    if (o.inventory_action === 'HOLD') {
+      const items = _retParse(o.items || '');
+      const plan = _planItems(items.map((_, k) => k), { items });
+      const needQty = plan.foodItems.reduce((s, f) => s + f.qty, 0);
+      if (heldQty < needQty) warn = '\n\n⚠️ Part of this order\'s held food was already used or wasted (' + heldQty + ' of ' + needQty + ' still held). The rider will still carry the full order.';
+    }
+  } catch (e) { console.warn('held check skipped', e); }
+
+  if (!confirm('Send this order to ' + (r.name || 'this rider') + '?' + warn)) return;
+  const now = new Date().toISOString();
+  // guarded: only while still CANCELLED and waiting (PENDING_RETURN) or on HOLD
+  const { data: upd, error } = await sb.from('kitchen_orders').update({
+      status: 'ASSIGNED', assigned_rider: r.id, rider_name: r.name, rider: r.name, assigned_at: now,
+      delivery_started_at: null,
+      inventory_action: null, inventory_resolved_at: now, inventory_resolved_by: currentStaff
+    }).eq('id', id).eq('status', 'CANCELLED').in('inventory_action', ['PENDING_RETURN', 'HOLD']).select();
+  if (error || !upd || !upd.length) {
+    showToast('Could not reassign — already handled by another till?', 'error');
+    document.getElementById('ra-modal')?.remove(); renderHeldView(); return;
+  }
+  // the order's held food goes with the rider → take it off the Held list
+  await sbWrite('held_items', 'update',
+    { status: 'assigned', assigned_to: 'Rider ' + r.name, assigned_by: currentStaff, assigned_at: now },
+    { eq: [['from_kitchen_order_id', id], ['status', 'held']] });
+
+  document.getElementById('ra-modal')?.remove();
+  showToast('🔁 Order sent to ' + r.name, 'success');
+  renderHeldView(); refreshHeldBadge();
+}
 async function resolveReturn(id,mode){
   const o=_retRows.find(x=>String(x.id)===String(id)); if(!o) return;
   const pin=await askText('Food is back at the shop? Enter Admin PIN to '+(mode==='waste'?'waste':'hold')+' this order:');
