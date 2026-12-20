@@ -1825,10 +1825,10 @@ background:var(--char);color:var(--flour);font-family:var(--body);font-size:1.05
         <div class="qty-btns" id="man-cust-qty-btns"></div>
         <div style="margin-top:10px;">
             <label style="display:flex; align-items:center; gap:10px; background:#f9f9f9; padding:10px 15px; border-radius:14px; margin-bottom:8px; cursor:pointer; font-weight:700; font-size:13px;">
-                <input type="checkbox" id="man-cust-cheese" style="width:18px;height:18px;"> 🧀 Extra Cheese <span style="margin-left:auto; color:var(--orange); font-weight:700;">+Rs 100</span>
+                <input type="checkbox" id="man-cust-cheese" style="width:18px;height:18px;"> 🧀 Extra Cheese <span style="margin-left:auto; color:var(--orange); font-weight:700;">+Rs 70</span>
             </label>
             <label style="display:flex; align-items:center; gap:10px; background:#f9f9f9; padding:10px 15px; border-radius:14px; margin-bottom:8px; cursor:pointer; font-weight:700; font-size:13px;">
-                <input type="checkbox" id="man-cust-toppings" style="width:18px;height:18px;"> 🌶️ Extra Toppings <span style="margin-left:auto; color:var(--orange); font-weight:700;">+Rs 100</span>
+                <input type="checkbox" id="man-cust-toppings" style="width:18px;height:18px;"> 🌶️ Extra Toppings <span style="margin-left:auto; color:var(--orange); font-weight:700;">+Rs 70</span>
             </label>
         </div>
         <p style="font-weight:bold; color:#777; margin-top:15px; margin-bottom:5px;">Dip Sauce Add-on</p>
@@ -3455,6 +3455,25 @@ try {
 ],
     };
     menuData["Pan/Premium"] = [...menuData["Pan Pizza 🍕"], ...menuData["Premium Pizza 🌟"]];
+    // Extra toppings: 50g each, Rs 70 each (stock is deducted by the POS from these exact names)
+    menuData["Extra Toppings 🧀"] = [
+        {name: "Topping: Mushroom", price: 70},
+        {name: "Topping: Olives", price: 70},
+        {name: "Topping: Jalapeno", price: 70},
+        {name: "Topping: Sausage", price: 70},
+        {name: "Topping: Pickle", price: 70},
+        {name: "Topping: Chicken Fajita", price: 70},
+        {name: "Topping: Chicken Tikka", price: 70},
+        {name: "Topping: Chicken Mughlai", price: 70},
+        {name: "Topping: Chicken Malai", price: 70},
+        {name: "Topping: Peri Peri Sauce", price: 70},
+        {name: "Topping: BBQ Sauce", price: 70},
+        {name: "Topping: Bonfire Sauce", price: 70},
+        {name: "Topping: Special Sauce", price: 70},
+        {name: "Topping: Chipotle Sauce", price: 70},
+        {name: "Topping: Creamy Dreamy Sauce", price: 70},
+        {name: "Topping: Chili Mayo Sauce", price: 70}
+    ];
     menuData["Rolls 🌯"] = menuData["Wraps & Rolls 🌯"].filter(i => 
     i.name.includes('Roll') && i.name !== 'Behari Roll'
 );
@@ -6142,8 +6161,8 @@ async function loadDeliveryHistory() {
             if (deal.fixedItems) noteParts.push("Includes: " + deal.fixedItems.join(", "));
         }
 
-        if (document.getElementById('man-cust-cheese').checked) { addonPrice += 100; noteParts.push("Extra Cheese"); }
-        if (document.getElementById('man-cust-toppings').checked) { addonPrice += 100; noteParts.push("Extra Toppings"); }
+        if (document.getElementById('man-cust-cheese').checked) { addonPrice += 70; noteParts.push("Extra Cheese"); }
+        if (document.getElementById('man-cust-toppings').checked) { addonPrice += 70; noteParts.push("Extra Toppings"); }
 
         const customNote = document.getElementById('man-cust-note').value.trim();
         if (customNote) noteParts.push("Note: " + customNote);
