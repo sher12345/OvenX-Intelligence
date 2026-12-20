@@ -1907,7 +1907,7 @@ const dealsData=[
   {n:"04 PIZZA DEAL",d:"1 Large Extreme Pizza + 1L Drink",p:2149},
   {n:"New Year Premium",d:"1 Large Premium Pizza",p:1449},
   {n:"New Year Crust",d:"1 Large Crust Pizza",p:1499},
-  {n:"New Year Extreme",d:"1 Large Extreme Pizza",p:1799},
+  {n:"New Year Extreme",d:"1 Large Extreme Pizza",p:1899},
   // Hardcoded Combos to guarantee they appear
   {n:"Combo 1",d:"Classic Zinger Burger, Platter",p:920},
   {n:"Combo 2",d:"Khameera Sandwich, Platter",p:1059},
@@ -11949,7 +11949,7 @@ async function aLoadMonthlyHistory() {
     let data = [];
     for (let from = 0; ; ) {
       const { data: page, error: pErr } = await sb.from('shift_transactions')
-        .select('id,date,total,method,type,items_text,sc,discount,split_cash,split_card,delivery_charge')
+        .select('id,date,created_at,total,method,type,items_text,sc,discount,split_cash,split_card,delivery_charge')
         .eq('branch', activeBranch)
         .not('method', 'in', '("cash-in","cash-out","void","return","expense","discarded","deleted-delivery","item-void")')
         .order('date', { ascending: false }).order('id', { ascending: true })
@@ -11965,6 +11965,10 @@ async function aLoadMonthlyHistory() {
       return;
     }
  
+    // Re-bucket by real time (10 AM business day) so History matches Cash Drawer / Overview / Closing
+    data.forEach(t => { if (t.created_at) t.date = new Date(new Date(t.created_at).getTime() + (5 - BIZ_DAY_START_HOUR) * 3600000).toISOString().slice(0, 10); });
+    // Same rule as Cash Drawer: rider's delivery fee is not shop sale on cash/split/staff delivery bills
+    data.forEach(_stripRiderFee);
     // Build month map and STORE GLOBALLY — no JSON-in-HTML-attribute
     _aMonthlyMap = {};
     data.forEach(t => {
@@ -14202,9 +14206,45 @@ function histHTML() {
         <button onclick="stkCloseDelete('${E(c.id)}')" style="${_stkBtn('rgba(192,57,43,0.15)', '#c0392b')}padding:4px 10px;">Delete</button></td></tr>`;
     }).join('') + '</table></div>';
   const c = _stk.closing.find(x => x.id === _stk.repId);
-  return h + (c ? repHTML(c) : '<div style="color:#555d70;font-size:13px;">Click View on a day to see the full report.</div>');
+  return h + '<div id="pnl-box" style="margin-bottom:14px;">' + (_stk.pnlHtml || '<button onclick="stkPnl()" style="' + _stkBtn('#27ae60') + '">💰 Show Profit / Loss</button>') + '</div>' + (c ? repHTML(c) : '<div style="color:#555d70;font-size:13px;">Click View on a day to see the full report.</div>');
 }
 window._stkHistHTML = histHTML;
+
+window.stkPnl = async function () {
+  const box = document.getElementById('pnl-box'); if (!box) return;
+  box.innerHTML = '<div style="color:#9aa0b0;font-size:12px;padding:10px;">Calculating profit / loss…</div>';
+  try {
+    const days = _stk.closing.filter(c => c.window_start_at && c.cutoff_at)
+      .sort((a, b) => b.bizday.localeCompare(a.bizday)).slice(0, 31);
+    if (!days.length) { box.innerHTML = '<div style="color:#555d70;font-size:13px;">No closings with a saved shift window yet.</div>'; return; }
+    const lo = Math.min(...days.map(c => +new Date(c.window_start_at))), hi = Math.max(...days.map(c => +new Date(c.cutoff_at)));
+    const rows = await _xcFetchAll(new Date(lo).toISOString(), new Date(hi).toISOString());
+    const NB = ['cash-in', 'cash-out', 'void', 'return', 'expense', 'discarded', 'deleted-delivery', 'item-void'];
+    const sum = (a, f) => a.reduce((s, x) => s + (Number(f(x)) || 0), 0);
+    const out = days.map(c => {
+      const a = +new Date(c.window_start_at), b = +new Date(c.cutoff_at);
+      const rs = rows.filter(t => { const x = +new Date(t.created_at); return x >= a && x <= b; });
+      const bills = rs.filter(t => !NB.includes(t.method));
+      const net = sum(bills, _grossOf) - sum(bills, t => t.discount);
+      const its = _stk.closingItems.filter(i => i.closing_id === c.id && i.counted);
+      const cogs = sum(its, i => N(i.posconsumed) * N(i.costperunit));
+      const loss = sum(its, lossOf);
+      const exp = sum(rs.filter(t => t.method === 'expense' && !_isFinanceExpense(t)), t => Math.abs(Number(t.total) || 0));
+      return { day: c.bizday, bills: bills.length, net, cogs, loss, exp, profit: net - cogs - loss - exp };
+    });
+    const T = { net: sum(out, o => o.net), cogs: sum(out, o => o.cogs), loss: sum(out, o => o.loss), exp: sum(out, o => o.exp), profit: sum(out, o => o.profit) };
+    const col = v => v < 0 ? '#c0392b' : '#27ae60', pct = (p, n) => n ? Math.round(p / n * 1000) / 10 + '%' : '—';
+    const td = (v, c) => `<td style="${_stkTd}${c ? 'color:' + c + ';' : ''}">${v}</td>`;
+    const rowH = o => `<tr>${td('<b>' + E(o.day) + '</b>')}${td(o.bills)}${td(R(o.net))}${td(R(o.cogs), '#5dade2')}${td(R(o.loss), o.loss > 0.5 ? '#c0392b' : '')}${td(R(o.exp), '#e67e22')}${td('<b>' + R(o.profit) + '</b>', col(o.profit))}${td(pct(o.profit, o.net), col(o.profit))}</tr>`;
+    const html = `<div style="${_stkCard}padding:0;overflow-x:auto;margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;"><div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:1px;">💰 Profit / Loss — last ${out.length} closed days</div><button onclick="stkPnl()" style="${_stkBtn('#242830', '#9aa0b0')}">↻</button></div>
+      <table style="width:100%;border-collapse:collapse;"><tr>${['Business day', 'Bills', 'Net sale', 'Ingredient cost (POS)', 'Loss (kitchen vs POS)', 'Expenses', 'Profit', 'Margin'].map(x => `<th style="${_stkTh}">${x}</th>`).join('')}</tr>
+      ${out.map(rowH).join('')}
+      <tr style="background:#242830;">${td('<b>TOTAL</b>')}${td(sum(out, o => o.bills))}${td('<b>' + R(T.net) + '</b>')}${td('<b>' + R(T.cogs) + '</b>', '#5dade2')}${td('<b>' + R(T.loss) + '</b>', '#c0392b')}${td('<b>' + R(T.exp) + '</b>', '#e67e22')}${td('<b>' + R(T.profit) + '</b>', col(T.profit))}${td(pct(T.profit, T.net), col(T.profit))}</tr></table>
+      <div style="padding:10px 14px;font-size:11px;color:#555d70;">Profit = Net sale − Ingredient cost − Loss − Till expenses. Net sale is after discounts, before tax &amp; service charge, rider fees on cash delivery bills removed. [FINANCE] expenses are left out. Rent, salaries and other costs only count if you entered them as expenses.</div></div>`;
+    _stk.pnlHtml = html; box.innerHTML = html;
+  } catch (e) { console.error('stkPnl', e); box.innerHTML = '<div style="color:#c0392b;font-size:12px;padding:10px;">Could not calculate: ' + E(e.message || e) + '</div>'; }
+};
 
 function repRow(i, edit) {
   const k = calcRow(i), s = `${_stkInp}width:80px;padding:5px 7px;`;
