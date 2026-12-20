@@ -1345,6 +1345,24 @@ img,canvas,video{max-width:100%}
     <div class="modal-title" id="size-modal-title">Select Size</div>
     <div class="modal-sub" id="size-modal-sub">Choose your preferred size</div>
     <div class="size-options" id="size-options"></div>
+    <div id="size-extras" style="display:none;margin:0 0 10px;">
+      <label style="display:flex;align-items:center;gap:10px;background:var(--surface2);border:1px solid var(--border);padding:9px 12px;border-radius:9px;margin-bottom:6px;cursor:pointer;font-weight:600;font-size:13px;">
+        <input type="checkbox" id="size-x-cheese" style="width:18px;height:18px;"> 🧀 Extra Cheese <span style="margin-left:auto;color:var(--orange);">+Rs 100</span>
+      </label>
+      <label style="display:flex;align-items:center;gap:10px;background:var(--surface2);border:1px solid var(--border);padding:9px 12px;border-radius:9px;margin-bottom:6px;cursor:pointer;font-weight:600;font-size:13px;">
+        <input type="checkbox" id="size-x-toppings" style="width:18px;height:18px;"> 🌶️ Extra Toppings <span style="margin-left:auto;color:var(--orange);">+Rs 70</span>
+      </label>
+      <select id="size-x-dip" class="modal-note-input" style="margin-bottom:0;">
+        <option value="">No Dip Sauce</option>
+        <option value="BBQ">Dip: BBQ (+Rs 70)</option>
+        <option value="Peri Peri">Dip: Peri Peri (+Rs 70)</option>
+        <option value="Bonfire">Dip: Bonfire (+Rs 70)</option>
+        <option value="Special">Dip: Special (+Rs 70)</option>
+        <option value="Chipotle">Dip: Chipotle (+Rs 70)</option>
+        <option value="Creamy Dreamy">Dip: Creamy Dreamy (+Rs 70)</option>
+        <option value="Chili Mayo">Dip: Chili Mayo (+Rs 70)</option>
+      </select>
+    </div>
     <textarea class="modal-note-input" id="size-note" rows="2" placeholder="Special instructions (optional)..."></textarea>
     <div class="qty-ctrl">
       <button onclick="changeModalQty(-1)">−</button>
@@ -1895,6 +1913,7 @@ const menuData = {
   "Wraps & Rolls":[{n:"Chipotle Wrap",p:699},{n:"BBQ Wrap",p:699},{n:"Donar Kabab",p:799},{n:"Crunch Wrap",p:549},{n:"Zingeratha Roll",p:499},{n:"Paratha Roll",p:499},{n:"Malai Roll",p:499},{n:"Behari Roll",p:799},{n:"Peri Peri Wrap",p:749}],
   "Steaks (BWP)":[{n:"Mexican Steak",p:1549,bwp:true},{n:"Moroccan Steak",p:1549,bwp:true},{n:"Tarragon Steak",p:1549,bwp:true},{n:"Mushroom Steak",p:1549,bwp:true},{n:"Cordon Blue Steak",p:1549,bwp:true},{n:"Stuffed Jalapeno Steak",p:1549,bwp:true},{n:"Pepper Steak",p:1499,bwp:true}],
   "Add-ons":[{n:"Dip: BBQ",p:70},{n:"Dip: Peri Peri",p:70},{n:"Dip: Bonfire",p:70},{n:"Dip: Special",p:70},{n:"Dip: Chipotle",p:70},{n:"Dip: Creamy Dreamy",p:70},{n:"Dip: Chili Mayo",p:70}],
+  "Extra Toppings":[{n:"Topping: Mushroom",p:70},{n:"Topping: Olives",p:70},{n:"Topping: Jalapeno",p:70},{n:"Topping: Sausage",p:70},{n:"Topping: Pickle",p:70},{n:"Topping: Chicken Fajita",p:70},{n:"Topping: Chicken Tikka",p:70},{n:"Topping: Chicken Mughlai",p:70},{n:"Topping: Chicken Malai",p:70},{n:"Topping: Peri Peri Sauce",p:70},{n:"Topping: BBQ Sauce",p:70},{n:"Topping: Bonfire Sauce",p:70},{n:"Topping: Special Sauce",p:70},{n:"Topping: Chipotle Sauce",p:70},{n:"Topping: Creamy Dreamy Sauce",p:70},{n:"Topping: Chili Mayo Sauce",p:70}],
   "Drinks":[{n:"Coke Buddy",p:130},{n:"Sprite Buddy",p:130},{n:"Coke 1 Liter",p:190},{n:"Next Cola 1 Liter",p:170},{n:"Coke 1.5L",p:230},{n:"Sprite 1.5L",p:230},{n:"Water Small",p:99},{n:"Water Large",p:170},
     {n:"Mint Margarita",p:249,bwp:true},{n:"Lemonade",p:249,bwp:true},{n:"Pina Colada",p:349,bwp:true},{n:"Red Rose",p:220,bwp:true},{n:"Fresh Lime",p:220,bwp:true},{n:"Blue Lagoon",p:220,bwp:true}]
 };
@@ -4655,7 +4674,7 @@ card.onclick = () => {
     const card = document.createElement('div'); card.className = 'menu-item-card';
     const priceStr = typeof item.p==='object'?'From Rs '+Object.values(item.p)[0]:'Rs '+item.p;
     card.innerHTML = `<div class="mic-name">${item.n}</div><div class="mic-price">${priceStr}</div><div class="mic-cat">${activeCategory}</div>`;
-    card.onclick = () => { if(typeof item.p==='object') openSizeModal(item); else addItemToOrder(item,item.p); };
+    card.onclick = () => openMenuItem(item, activeCategory);
     ig.appendChild(card);
   });
   grid.appendChild(ig);
@@ -4672,7 +4691,7 @@ function filterMenu(val) {
 menuData[cat].filter(i => !i._unavailable && i.n.toLowerCase().includes(filter) && (!i.bwp || activeBranch==='BWP')).forEach(item => {      const card = document.createElement('div'); card.className = 'menu-item-card';
       const priceStr = typeof item.p==='object'?'From Rs '+Object.values(item.p)[0]:'Rs '+item.p;
       card.innerHTML = `<div class="mic-name">${item.n}</div><div class="mic-price">${priceStr}</div><div class="mic-cat">${cat}</div>`;
-      card.onclick = () => { if(typeof item.p==='object') openSizeModal(item); else addItemToOrder(item,item.p); };
+      card.onclick = () => openMenuItem(item, cat);
       ig.appendChild(card); found++;
     });
   }
@@ -4694,6 +4713,54 @@ card.onclick = () => {
 // ══════════════════════════════════
 // SIZE MODAL
 // ══════════════════════════════════
+// ── Extras shown in the item pop-up (same as the kitchen panel's manual order) ──
+// Extra Cheese +70, Extra Toppings +70 (both go into the line's note, which the stock
+// deduction reads), Dip sauce = its own "Dip: X" line at Rs 70.
+const EXTRA_ADDON_PRICE = 70;
+const NO_EXTRAS_CATS = ['Add-ons', 'Extra Toppings', 'Drinks'];
+function setupModalExtras(show) {
+  const box = document.getElementById('size-extras'); if (!box) return;
+  box.style.display = show ? 'block' : 'none';
+  document.getElementById('size-x-cheese').checked = false;
+  document.getElementById('size-x-toppings').checked = false;
+  document.getElementById('size-x-dip').value = '';
+}
+function readModalExtras() {
+  const box = document.getElementById('size-extras');
+  const x = { price: 0, parts: [], dip: '' };
+  if (!box || box.style.display === 'none') return x;
+  if (document.getElementById('size-x-cheese').checked) { x.price += EXTRA_ADDON_PRICE; x.parts.push('Extra Cheese'); }
+  if (document.getElementById('size-x-toppings').checked) { x.price += EXTRA_ADDON_PRICE; x.parts.push('Extra Toppings'); }
+  x.dip = document.getElementById('size-x-dip').value;
+  return x;
+}
+// lead = flavour text, free = what the cashier typed. Note order: flavour | extras | free text
+function commitModalItem(name, basePrice, qty, lead, free) {
+  const x = readModalExtras();
+  const price = basePrice + x.price;
+  const note = [lead, ...x.parts, free].filter(Boolean).join(' | ');
+  addItemToOrder({ n: name, p: price }, price, qty, note);
+  if (x.dip) addItemToOrder({ n: 'Dip: ' + x.dip, p: EXTRA_ADDON_PRICE }, EXTRA_ADDON_PRICE, qty, 'Add-on');
+}
+function openMenuItem(item, cat) {
+  if (typeof item.p === 'object') openSizeModal(item);
+  else if (NO_EXTRAS_CATS.includes(cat)) addItemToOrder(item, item.p);
+  else openPlainItemModal(item);
+}
+function openPlainItemModal(item) {
+  sizeModalItem = item; sizeModalQty = 1; sizeModalSelected = { sz: null, price: item.p };
+  document.getElementById('size-modal-title').textContent = item.n;
+  document.getElementById('size-modal-sub').textContent = 'Rs ' + item.p + ' — add extras or a note:';
+  document.getElementById('modal-qty').textContent = '1';
+  document.getElementById('size-note').value = '';
+  document.getElementById('size-options').innerHTML = '';
+  setupModalExtras(true);
+  document.getElementById('size-confirm-btn').onclick = () => {
+    commitModalItem(item.n, item.p, sizeModalQty, '', document.getElementById('size-note').value.trim());
+    closeModal('size-modal');
+  };
+  document.getElementById('size-modal').classList.add('open');
+}
 function openSizeModal(item) {
   sizeModalItem = item; sizeModalQty = 1; sizeModalSelected = null;
   document.getElementById('size-modal-title').textContent = item.n;
@@ -4707,10 +4774,11 @@ function openSizeModal(item) {
     btn.onclick = () => { document.querySelectorAll('.size-opt').forEach(x => x.classList.remove('selected')); btn.classList.add('selected'); sizeModalSelected = {sz, price:item.p[sz]}; };
     opts.appendChild(btn);
   }
+  setupModalExtras(true);
   document.getElementById('size-confirm-btn').onclick = () => {
     if (!sizeModalSelected) { showToast('Please select a size', 'error'); return; }
     const note = document.getElementById('size-note').value;
-    addItemToOrder({ n:`${item.n} (${sizeModalSelected.sz})`, p:sizeModalSelected.price }, sizeModalSelected.price, sizeModalQty, note);
+    commitModalItem(`${item.n} (${sizeModalSelected.sz})`, sizeModalSelected.price, sizeModalQty, '', note);
     closeModal('size-modal');
   };
   document.getElementById('size-modal').classList.add('open');
@@ -4761,9 +4829,10 @@ function openDealWithNote(deal) {
   document.getElementById('modal-qty').textContent = '1';
   document.getElementById('size-note').value = '';
   document.getElementById('size-options').innerHTML = '';
+  setupModalExtras(true);
   document.getElementById('size-confirm-btn').onclick = () => {
     const note = document.getElementById('size-note').value.trim();
-    addItemToOrder({ n: deal.n, p: deal.p }, deal.p, sizeModalQty, note);
+    commitModalItem(deal.n, deal.p, sizeModalQty, '', note);
     closeModal('size-modal');
   };
   document.getElementById('size-modal').classList.add('open');
@@ -4786,6 +4855,7 @@ function openDealFlavorModal(deal, flavors) {
   document.getElementById('size-modal-sub').textContent = (deal.d || '') + (pickCount > 1 ? ` — Pick ${pickCount} flavors` : ' — Pick flavor:');
   document.getElementById('modal-qty').textContent = '1';
   document.getElementById('size-note').value = '';
+  setupModalExtras(true);
 
   const opts = document.getElementById('size-options');
   opts.innerHTML = '';
@@ -4823,11 +4893,7 @@ function openDealFlavorModal(deal, flavors) {
     }
     const note = document.getElementById('size-note').value.trim();
     const flavorStr = selectedFlavors.join(' + ');
-    const itemNote = note ? `${flavorStr} | ${note}` : flavorStr;
-    addItemToOrder(
-      { n: `${deal.n}`, p: deal.p },
-      deal.p, sizeModalQty, itemNote
-    );
+    commitModalItem(`${deal.n}`, deal.p, sizeModalQty, flavorStr, note);
     closeModal('size-modal');
   };
 
