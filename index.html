@@ -1849,7 +1849,16 @@ background:var(--char);color:var(--flour);font-family:var(--body);font-size:1.05
         </div>
     </div>
 </div>
-
+<!-- RECALL / ADD-ITEM PICKER (kitchen panel: pick from menu, no typing) -->
+<div id="recall-picker-overlay" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.9); display:none; justify-content:center; align-items:center; z-index:9999; backdrop-filter:blur(8px);">
+    <div class="modal" style="max-width:640px; text-align:left; max-height:92vh; display:flex; flex-direction:column;">
+        <h2 style="color:var(--red); font-weight:700; text-align:center; margin-top:0;">Add Item to Order ➕</h2>
+        <div style="font-size:12px; color:#888; text-align:center; font-weight:700; margin-bottom:8px;">Pick from the menu — stock is deducted automatically</div>
+        <input type="text" id="recall-item-search" placeholder="🔍 Search menu items or deals..." class="big-input" style="margin-top:0;" oninput="renderManItemPicker(this.value,'recall-item-picker')">
+        <div id="recall-item-picker" style="flex:1; overflow-y:auto; margin-top:10px; max-height:60vh;"></div>
+        <button onclick="closeRecallPicker()" style="margin-top:15px; border:none; background:none; color:gray; font-weight:bold; width:100%;">CANCEL</button>
+    </div>
+</div>
 <!-- DELIVERY CALCULATOR OVERLAY -->
 <div id="delivery-calc-overlay">
     <div class="delivery-calc-modal">
@@ -5744,6 +5753,7 @@ async function loadDeliveryHistory() {
     }
 
     async function openManualOrderModal() {
+        window._recallCtx = null;
         manCart = [];
         manPaymentMethod = "Cash";
         document.getElementById('man-loc').value = "";
@@ -5907,8 +5917,8 @@ async function loadDeliveryHistory() {
         setScrollLock(false);
     }
 
-    async function renderManItemPicker(filterText) {
-        const container = document.getElementById('man-item-picker');
+    async function renderManItemPicker(filterText, containerId) {
+        const container = document.getElementById(containerId || 'man-item-picker');
         const search = (filterText || '').toLowerCase();
         const isBWP = (activeBranch || BRANCH_CONFIG.MULTAN).id === 'BWP';
         _manPickerFlat = [];
@@ -6140,6 +6150,17 @@ async function loadDeliveryHistory() {
 
         const finalPrice = manPendingItem.basePrice + addonPrice;
         const finalNote = noteParts.join(" | ");
+        
+        // Recall mode (kitchen panel "Add item"): hand the picked lines back, don't touch the manual cart
+        if (window._recallCtx) {
+            const _entries = [{ name: manPendingItem.name, price: finalPrice, qty: manCustQty, note: finalNote }];
+            const _dip = document.getElementById('man-cust-dip').value;
+            if (_dip) _entries.push({ name: "Dip: " + _dip, price: 70, qty: manCustQty, note: "Add-on" });
+            const _ctx = window._recallCtx;
+            closeManCustomizeOverlay();
+            _ctx.done(_entries);
+            return;
+        }
 
         const existing = manCart.find(c => c.name === manPendingItem.name && c.price === finalPrice && c.note === finalNote);
         if (existing) existing.qty += manCustQty;
@@ -7044,6 +7065,7 @@ function diffKitchenItems(items, snap) {
 function buildKitchenItemsHtmlFromItems(items) {
     return items.map(it => {
         const notes = it.notes
+            .map(n => String(n || '').replace(/\s*\|\s*recall\s*$/i, ''))
             .filter(n => n && !/^(smart add-on|add-on|recall)$/i.test(n) && !/^includes:.*\bpizza\b/i.test(n))
             .map(n => {
                 const isCustom = /^note:/i.test(n);
@@ -7352,30 +7374,44 @@ function recalcBillAfterEdit(itemsText, orderType, payMethod, oldDiscount, oldEl
     async function adminRecallItem(id, itemsB64, sub, payMethod, existingTax, orderType, oldDiscount, oldEligible) {
     const items = b64dec(itemsB64);
 
-    const ni = await askText("Add item:");
-    const pr = await askText("Price:");
-    if (!ni) return;
-
-    const addedPrice = parseInt(pr) || 0;
-    if (addedPrice <= 0) return alert("Invalid price!");
-
-    playClick('thud');
-
-    const updatedItems = items + "\n1x " + ni + " @ Rs " + addedPrice + " [RECALL]";
-    const bill = recalcBillAfterEdit(updatedItems, orderType, payMethod, oldDiscount || 0, oldEligible || 0, sub || 0);
-
-    try {
-        await callAdminAction('recallItem', {
-            id,
-            items: updatedItems,
-            subtotal: bill.subtotal,
-            tax: bill.tax,
-            discount: bill.discount,
-            eligible_subtotal: bill.eligible
-        });
-        await renderKitchenOrders();
-    } catch (e) { /* alert already shown */ }
+    // No typing: the item is picked from the menu / deals list, so the name,
+    // price, flavour and "Includes" note are exactly what the POS can link to stock.
+    window._recallCtx = {
+        done: async (entries) => {
+            if (window._recallBusy) return;
+            window._recallBusy = true;
+            try {
+                const added = entries.map(e => {
+                    const note = [e.note, 'RECALL'].filter(Boolean).join(' | ');
+                    return e.qty + 'x ' + e.name + ' @ Rs ' + (e.price * e.qty) + ' [' + note + ']';
+                }).join('\n');
+                const updatedItems = items + '\n' + added;
+                const bill = recalcBillAfterEdit(updatedItems, orderType, payMethod, oldDiscount || 0, oldEligible || 0, sub || 0);
+                closeRecallPicker();
+                playClick('thud');
+                await callAdminAction('recallItem', {
+                    id,
+                    items: updatedItems,
+                    subtotal: bill.subtotal,
+                    tax: bill.tax,
+                    discount: bill.discount,
+                    eligible_subtotal: bill.eligible
+                });
+                await renderKitchenOrders();
+            } catch (e) { /* alert already shown */ }
+            finally { window._recallBusy = false; }
+        }
+    };
+    document.getElementById('recall-item-search').value = '';
+    document.getElementById('recall-picker-overlay').style.display = 'flex';
+    setScrollLock(true);
+    await renderManItemPicker('', 'recall-item-picker');
 }
+    function closeRecallPicker() {
+        window._recallCtx = null;
+        document.getElementById('recall-picker-overlay').style.display = 'none';
+        setScrollLock(false);
+    }
     async function adminVoidItem(id, itemsB64, sub, payMethod, existingTax, orderType, oldDiscount, oldEligible) {
     const items = b64dec(itemsB64);
 
