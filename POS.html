@@ -946,7 +946,9 @@ img,canvas,video{max-width:100%}
             <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:1px;">📋 Saved Recipes</div>
             <button onclick="aLoadAllRecipes()" style="padding:5px 12px;border-radius:7px;border:1px solid rgba(255,255,255,0.07);background:#242830;color:#9aa0b0;font-family:'Outfit',sans-serif;font-size:12px;font-weight:700;cursor:pointer;">↻ Refresh</button>
           </div>
-          <div id="a-recipes-list" style="max-height:580px;overflow-y:auto;"></div>
+          <input id="a-ing-search" oninput="aFindIngredient(this.value)" placeholder="🔍 Find ingredient (e.g. Crispy Popits)..." style="width:100%;background:#242830;border:1px solid rgba(255,255,255,0.07);border-radius:9px;padding:9px 12px;color:#f0f0f0;font-family:'Outfit',sans-serif;font-size:13px;outline:none;margin-bottom:10px;">
+<div id="a-ing-found" style="display:none;"></div>
+<div id="a-recipes-list" style="max-height:580px;overflow-y:auto;"></div>
         </div>
       </div>
     </div>
@@ -12049,6 +12051,38 @@ async function aLoadAllRecipes() {
         </div>
       </div>`).join('');
   } catch(e){listEl.innerHTML='<div style="color:#c0392b;font-size:12px;padding:12px;">Error — have you created the item_recipes table in Supabase?</div>';}
+}
+
+function aFindIngredient(q) {
+  const box = document.getElementById('a-ing-found');
+  const norm = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const key = norm(q);
+  if (!key) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  const src = Object.keys(_aRecipes).length ? _aRecipes : _recipeCache;
+  if (!src || !Object.keys(src).length) {
+    box.style.display = 'block';
+    box.innerHTML = '<div style="color:#e67e22;font-size:12px;padding:8px;">No recipes loaded yet. Tap ↻ Refresh first.</div>';
+    return;
+  }
+  const hits = [];
+  Object.keys(src).sort().forEach(item => {
+    (src[item] || []).forEach(ing => { if (ing && norm(ing.name).includes(key)) hits.push({ item, ing }); });
+  });
+  box.style.display = 'block';
+  if (!hits.length) {
+    box.innerHTML = '<div style="color:#c0392b;font-size:12px;padding:8px;">"' + esc(q) + '" is not used in any recipe.</div>';
+    return;
+  }
+  box.innerHTML =
+    '<div style="background:#1c1f27;border:1px solid rgba(39,174,96,0.35);border-radius:10px;padding:12px;margin-bottom:10px;">' +
+    '<div style="font-size:12px;font-weight:800;color:#27ae60;margin-bottom:8px;">Used in ' + hits.length + ' recipe' + (hits.length > 1 ? 's' : '') + '</div>' +
+    hits.map(h =>
+      '<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid rgba(255,255,255,0.05);font-size:13px;">' +
+      '<span style="color:#f0f0f0;font-weight:700;">' + esc(h.item) + '</span>' +
+      '<span style="color:#9aa0b0;">' + (h.ing.is_packaging ? '📦 ' : '') + esc(h.ing.qty) + esc(h.ing.unit) + ' ' + esc(h.ing.name) + '</span></div>'
+    ).join('') +
+    '</div>';
 }
 
 function aLoadRecipe(itemName) {
