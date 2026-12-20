@@ -2535,6 +2535,19 @@ Object.keys(RECIPE_NAME_ALIASES).forEach(k => { _RECIPE_ALIAS_KEYS[ingKey(k)] = 
 
 // What the "1L Drink" / "Buddy Drink" inside a deal takes out of stock.
 const DEAL_DRINK_1L = 'Coke 1 Liter';
+// "Extra Toppings" menu items (kitchen panel / website): 50g of the matching stock item each.
+const TOPPING_ADDON_GRAMS = 50;
+const TOPPING_ADDONS = {};
+[
+  ['Topping: Mushroom', 'Mushrooms'], ['Topping: Olives', 'Olives'], ['Topping: Jalapeno', 'Jalapeno'],
+  ['Topping: Sausage', 'Sausage'], ['Topping: Pickle', 'Pickle'],
+  ['Topping: Chicken Fajita', 'Chicken Fajita'], ['Topping: Chicken Tikka', 'Tikka Topping'],
+  ['Topping: Chicken Mughlai', 'Mughlai Topping'], ['Topping: Chicken Malai', 'Chicken Malai'],
+  ['Topping: Peri Peri Sauce', 'Peri Peri Sauce'], ['Topping: BBQ Sauce', 'BBQ Sauce'],
+  ['Topping: Bonfire Sauce', 'Bonfire Sauce'], ['Topping: Special Sauce', 'Special Sauce'],
+  ['Topping: Chipotle Sauce', 'Chippotle Sauce'], ['Topping: Creamy Dreamy Sauce', 'Creamy Sauce'],
+  ['Topping: Chili Mayo Sauce', 'Chilli Mayo Sauce']
+].forEach(([menuName, stockName]) => { TOPPING_ADDONS[ingKey(menuName)] = stockName; });
 const DEAL_BUDDY_DRINK = 'Coke Buddy';
 // Words used inside deal text ("Includes: 2x Zinger Burger, 1x Reg Fries, 2x Buddy Drink") → [recipe, amount per 1]
 const DEAL_INCLUDE_ALIASES = {
@@ -2544,6 +2557,36 @@ const DEAL_INCLUDE_ALIASES = {
   'zinger': ['Zinger Burger', 1], 'zingers': ['Zinger Burger', 1],
   'zingerburger': ['Zinger Burger', 1], 'zingerburgers': ['Zinger Burger', 1]
 };
+// ── Extra Cheese / Extra Toppings tick boxes (note on the order line) ──
+const EXTRA_CHEESE_ITEM   = 'Cheese Slice';   // stock item, counted in pieces
+const EXTRA_CHEESE_QTY    = 1;                // pieces per "Extra Cheese"
+const EXTRA_TOPPING_GRAMS = 50;              // grams per "Extra Toppings" tick box
+const EXTRA_TOPPING_ITEMS = ['Tikka Topping', 'Chicken Fajita', 'Mughlai Topping', 'Chicken Malai'];
+function _addExtras(item, q, ex, ctx, acc) {
+  const note = String(item.note || '');
+  const wantCheese = /extra\s*cheese/i.test(note), wantTop = /extra\s*toppings?/i.test(note);
+  if (!wantCheese && !wantTop) return;
+  const flag = (what, why) => { const k = item.name + ' → ' + what + ' (' + why + ')'; acc.missing[k] = (acc.missing[k] || 0) + q; };
+  if (wantCheese) {
+    const st = ctx.idx && ctx.idx.byKey ? ctx.idx.byKey.get(ingCanon(EXTRA_CHEESE_ITEM)) : null;
+    if (st) _addUsage(acc, { name: st.name, unit: st.unit || 'pcs', ingredient_id: st.id }, EXTRA_CHEESE_QTY * q, item.name + ' (Extra Cheese)', false);
+    else flag('Extra Cheese', EXTRA_CHEESE_ITEM + ' is not in the stock list');
+  }
+  if (wantTop) {
+    const tops = new Set(EXTRA_TOPPING_ITEMS.map(ingCanon));
+    let hit = null;
+    for (const p of ex.parts) {
+      if (!p.recipe) continue;
+      hit = (ctx.recipes[p.recipe] || []).find(r => r && r.name && tops.has(ingCanon(r.name)));
+      if (hit) break;
+    }
+    const st = hit ? resolveIng({ ingredient_id: hit.ingredient_id, canon: ingCanon(hit.name) }, ctx.idx) : null;
+    if (st) _addUsage(acc, { name: st.name, unit: st.unit || 'g', ingredient_id: st.id }, EXTRA_TOPPING_GRAMS * q, item.name + ' (Extra Toppings)', false);
+    else flag('Extra Toppings', hit ? 'topping stock item not found' : 'no topping found in this recipe');
+  }
+}
+
+
 // What is inside each deal. Pizza flavour(s) come from the flavour the cashier picked.
 // Custom deals not listed here are read from their description (e.g. "1 Large Pizza + 1L Drink").
 const DEAL_RECIPES = {
@@ -2697,6 +2740,13 @@ function expandSaleItem(item, ctx) {
   if (nx) { q *= Number(nx[1]); item = { ...item, name: nx[2].trim() }; }
   const direct = findRecipeName(item.name, ctx);
   if (direct) { res.parts.push({ recipe: direct, qty: q }); return res; }
+  const topStock = TOPPING_ADDONS[ingKey(item.name)];
+  if (topStock) {
+    const st = ctx.idx && ctx.idx.byKey ? ctx.idx.byKey.get(ingCanon(topStock)) : null;
+    if (st) res.parts.push({ stock: st, qty: q * TOPPING_ADDON_GRAMS });
+    else res.missing.push(topStock + ' (not in stock list)');
+    return res;
+  }
 
   // Deal name, optionally with flavours in brackets: "Combo 3 (Chicken Supreme + Chicken Fajita)"
   let dealName = String(item.name).trim(), nameFlavors = '';
@@ -2771,6 +2821,7 @@ function computeUsage(items, type, ctx, acc) {
     const ex = expandSaleItem(item, ctx);
     ex.missing.forEach(m => { const k = item.name + ' → ' + m; acc.missing[k] = (acc.missing[k] || 0) + q; });
     if (!ex.parts.length) { acc.unmapped[item.name] = (acc.unmapped[item.name] || 0) + q; return; }
+    _addExtras(item, q, ex, ctx, acc);
     ex.parts.forEach(p => {
       if (p.stock) { _addUsage(acc, { name: p.stock.name, unit: p.stock.unit || 'pcs', ingredient_id: p.stock.id }, p.qty, item.name, false); return; }
       (ctx.recipes[p.recipe] || []).forEach(ing => {
@@ -14639,6 +14690,7 @@ function start() {
 })();
 </script>
 
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
