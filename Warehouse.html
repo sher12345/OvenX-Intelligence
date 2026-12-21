@@ -113,12 +113,13 @@ async function boot(){try{await Promise.all(Object.keys(T).map(load));
 const ings=()=>S.ing.filter(i=>i.is_active!==false),locName=id=>S.loc.find(l=>l.id==id)?.name||'—',ingOf=id=>S.ing.find(i=>i.id==id)||{name:'?',unit:''};
 const qty=(l,i)=>n(S.lv.find(x=>x.location_id==l&&x.ingredient_id==i)?.qty),total=i=>S.lv.filter(x=>x.ingredient_id==i).reduce((s,x)=>s+n(x.qty),0);
 const central=()=>S.loc.find(l=>l.type=='warehouse')?.id;
-async function bump(l,i,d){let r=S.lv.find(x=>x.location_id==l&&x.ingredient_id==i);if(!r){r={id:l+'_'+i,location_id:l,ingredient_id:i,qty:0,wh:WH};S.lv.push(r)}r.qty=n(r.qty)+d;await SB.from('stock_levels').upsert(r)}
+async function bump(l,i,d){let r=S.lv.find(x=>x.location_id==l&&x.ingredient_id==i);if(!r){r={id:l+'_'+i,location_id:l,ingredient_id:i,qty:0,wh:WH};S.lv.push(r)}r.qty=n(r.qty)+d;chk(await SB.from('stock_levels').upsert(r))}
 // batches: one row per location+item+expiry; stock leaves earliest-expiry first (FEFO)
 const bkey=(l,i,e)=>l+'|'+i+'|'+(e||'none');
-async function badd(l,i,q,e){const id=bkey(l,i,e);let r=S.bat.find(x=>x.id==id);if(!r){r={id,location_id:l,ingredient_id:i,expiry:e||null,qty:0,wh:WH};S.bat.push(r)}r.qty=n(r.qty)+q;await SB.from('batches').upsert(r)}
+const chk=({error})=>{if(error){toast('Save failed: '+error.message,1);throw error}};
+async function badd(l,i,q,e){const id=bkey(l,i,e);let r=S.bat.find(x=>x.id==id);if(!r){r={id,location_id:l,ingredient_id:i,expiry:e||null,qty:0,wh:WH};S.bat.push(r)}r.qty=n(r.qty)+q;chk(await SB.from('batches').upsert(r))}
 async function bcons(l,i,q){const out=[];let left=q;const L=S.bat.filter(x=>x.location_id==l&&x.ingredient_id==i&&n(x.qty)>0).sort((a,b)=>(a.expiry||'9999').localeCompare(b.expiry||'9999'));
- for(const b of L){if(left<=0)break;const t=Math.min(n(b.qty),left);b.qty=n(b.qty)-t;left-=t;out.push({e:b.expiry,q:t});await SB.from('batches').upsert(b)}
+ for(const b of L){if(left<=0)break;const t=Math.min(n(b.qty),left);b.qty=n(b.qty)-t;left-=t;out.push({e:b.expiry,q:t});chk(await SB.from('batches').upsert(b))}
  if(left>0)out.push({e:null,q:left});return out}
 async function move(m){const q=m.qty,r={id:uid(),type:m.type,ingredient_id:m.ing,from_loc:m.from||null,to_loc:m.to||null,qty:q,unitcost:m.cost||ingOf(m.ing).costperunit||0,ref:m.ref||'',note:m.note||'',by_user:USER,at:m.date==today()?new Date().toISOString():m.date+'T12:00:00+05:00'};
  await ins('mv',[r]);let parts=[{e:m.exp||null,q}];
@@ -247,7 +248,7 @@ dash(){const t0=today(),c=central(),vs=S.par.filter(p=>p.type=='vendor'),
  <div class="card"><h3>Needs attention</h3><p class="sub">Most urgent first: expiry, low stock, orders and bills.</p>${todo.join('')||'<span class="ok">All clear. Nothing needs action right now.</span>'}</div>
  <div class="card"><h3>Quick actions</h3><div class="qa" style="margin-top:10px"><button onclick="newPO()">🧾 New purchase order<small>Order from a vendor</small></button><button onclick="mvDoc('transfer')">🚚 Send to outlet<small>Warehouse → Outlet</small></button><button onclick="mvDoc('issue')">🍕 Issue to kitchen<small>Outlet → Kitchen</small></button><button onclick="mvDoc('waste')">🗑️ Record wastage<small>Spoiled or expired</small></button></div></div>
  <div class="card t"><h3>Today's movements</h3><p class="sub">${tm.length?tm.length+' so far today.':'Nothing yet today. Latest shown.'}</p>${mvTable((tm.length?tm:S.mv.slice().sort((a,b)=>b.at.localeCompare(a.at))).slice(0,10))}</div>`},
-stock(){const f=window._loc||'',s=(window._q||'').toLowerCase(),c=central(),g={};
+stock(){const c=central(),f=window._loc===undefined?c:window._loc,s=(window._q||'').toLowerCase(),g={};
  const gk=i=>window._grp=='ven'?(i.vendor_id?pn(i.vendor_id):'No vendor assigned'):(i.category||'general');
  ings().filter(i=>(i.name+' '+(i.category||'')+' '+(i.vendor_id?pn(i.vendor_id):'')).toLowerCase().includes(s)).forEach(i=>(g[gk(i)]=g[gk(i)]||[]).push(i));
  const rows=Object.keys(g).sort().map(k=>`<tr class="grp"><td colspan="6"><span class="c">${esc(k)}</span><span class="n">${g[k].length} item${g[k].length>1?'s':''}</span></tr>`+g[k].map(i=>{
@@ -345,6 +346,9 @@ function showDoc(ref){
   body=kv([['Account',esc(pn(l.party_id))],['Type',K[l.kind]||l.kind],['Amount',money(Math.abs(n(l.amount)))],['Date',l.bizday],['Recorded',fdt(l.createdat)],['By',esc(l.by_user)],['Details',esc(l.note)]]);
   if(['payment','receipt','credit'].includes(l.kind))act=`<button class="b2 bad" onclick="delLed('${l.id}')">Delete this entry</button>`}
  else return toast('Document not found',1);
+ if(!po&&!S.run.some(r=>r.no==ref)){
+  if(mv.length&&!mv.some(m=>m.type=='prod_in'||m.type=='prod_out'))act=`<button class="b main" onclick="close_();editMove('${esc(ref)}')">Edit</button>`+act;
+  else if(!mv.length&&ld.length&&['payment','receipt','credit'].includes(ld[0].kind))act=`<button class="b main" onclick="close_();editLed('${ld[0].id}')">Edit</button>`+act}
  modal(`<h3>${title}</h3>${body}<div class="row" style="margin-top:14px">${act}<button class="b2" onclick="print()">Print</button><button class="b2" onclick="close_()">Close</button></div>`)}
 // ===== keyboard =====
 function kbHelp(){modal(`<h3>Keyboard shortcuts</h3><div class="tw"><table>${[['/ or Ctrl+K','Search invoice / reference'],['N','New purchase order'],['T','Send to outlet'],['I','Issue to kitchen'],['W','Record wastage'],['R','Return to vendor'],['C','Stock count'],['O','Opening stock'],['1 – 8','Switch tabs'],['Enter','Next field. On the last item line it adds a new item'],['Enter on empty item','Jump to Save'],['Ctrl+Enter','Save the form'],['Cancel and ×','Mouse only, Enter never triggers them']].map(r=>`<tr><td><b>${r[0]}</b><td>${r[1]}</tr>`).join('')}</table></div><div class="row" style="margin-top:12px"><button class="b2" onclick="close_()">Close</button></div>`)}
@@ -369,7 +373,7 @@ document.addEventListener('keydown',e=>{if($('lock').style.display!='none')retur
  if(A){e.preventDefault();A()}});
 // ===== warehouse switch =====
 function syncWH(){document.documentElement.dataset.wh=WH;const nm=WH=='rimini'?'Rimini Warehouse':'OvenX Warehouse';$('wn').textContent=nm;document.title=nm;document.querySelectorAll('#whsw button').forEach(b=>b.classList.toggle('on',b.dataset.w==WH))}
-function switchWH(w){if(w==WH)return;WH=w;try{localStorage.setItem('wh_sel',w)}catch(e){}tab='dash';window._loc='';window._rl='';window._rq={};window._gv={};syncWH();$('sync').textContent='Loading…';$('sync').className='pill';boot()}
+function switchWH(w){if(w==WH)return;WH=w;try{localStorage.setItem('wh_sel',w)}catch(e){}tab='dash';window._loc=undefined;window._rl='';window._rq={};window._gv={};syncWH();$('sync').textContent='Loading…';$('sync').className='pill';boot()}
 // ===== vendors =====
 function dlFor(v){const a=ings(),m=a.filter(i=>i.vendor_id==v),L=m.length?m:a;$('dl').innerHTML=L.map(i=>`<option value="${esc(i.name)} (${i.unit})">`).join('')}
 function vendAssign(){const vs=parts('vendor');if(!vs.length){go('led');return toast('Add a vendor in Accounts first',1)}
@@ -476,6 +480,39 @@ function editPO(id){
  const ln=$('lines');ln.innerHTML='';
  old.forEach(i=>{addLine(1);const r=ln.lastChild,el=r.querySelector('.it'),g=ingOf(i.ingredient_id);el.value=g.name+' ('+g.unit+')';el.dataset.id=i.ingredient_id;r.querySelector('.q').value=i.qty;r.querySelector('.p').value=i.price});
  if(!old.length)addLine(1);calc()}
+ // ===== edit moves / ledger entries =====
+async function applyDelta(m,d){
+ if(d>0){let parts=[{e:null,q:d}];
+  if(m.from_loc){parts=await bcons(m.from_loc,m.ingredient_id,d);await bump(m.from_loc,m.ingredient_id,-d)}
+  if(m.to_loc){for(const p of parts)await badd(m.to_loc,m.ingredient_id,p.q,p.e);await bump(m.to_loc,m.ingredient_id,d)}}
+ else if(d<0){const a=-d;let parts=[{e:null,q:a}];
+  if(m.to_loc){parts=await bcons(m.to_loc,m.ingredient_id,a);await bump(m.to_loc,m.ingredient_id,-a)}
+  if(m.from_loc){for(const p of parts)await badd(m.from_loc,m.ingredient_id,p.q,p.e);await bump(m.from_loc,m.ingredient_id,a)}}}
+function editMove(ref){
+ const ms=S.mv.filter(m=>m.ref==ref).sort((a,b)=>a.at.localeCompare(b.at));if(!ms.length)return;const f=ms[0];
+ modal(`<h3>Edit ${esc(ref)}</h3><div class="kb">Change quantities, date or note. Set a quantity to 0 to remove that line. Stock is corrected automatically.</div><div class="grid"><label>Date<input id="em_d" type="date" value="${day(f.at)}"></label><label>Note<input id="em_n" value="${esc(f.note||'')}"></label></div><div class="tw"><table><tr><th>Item<th class=r>Qty<th class=r>Unit cost</tr>${ms.map(m=>`<tr><td>${esc(ingOf(m.ingredient_id).name)} <span class="mut">${ingOf(m.ingredient_id).unit}</span><td class=r><input class="emq" data-id="${m.id}" type="number" step="any" value="${n(m.qty)}" style="width:100px"><td class=r>${money(m.unitcost)}</tr>`).join('')}</table></div><div class="row" style="margin-top:12px"><button class="b main" style="flex:1" onclick="saveMove('${esc(ref)}')">Save changes</button><button class="b2" tabindex="-1" onclick="close_()">Cancel</button></div>`)}
+async function saveMove(ref){
+ const ms=S.mv.filter(m=>m.ref==ref),f=ms[0],nd=$('em_d').value||day(f.at),nn=$('em_n').value;
+ const ch=[...document.querySelectorAll('.emq')].filter(e=>e.value!=='').map(e=>({m:ms.find(x=>x.id==e.dataset.id),q:n(e.value)})).filter(x=>x.m&&x.q>=0);
+ const chkL=(loc,L)=>!L.length||lowWarn(loc,L);
+ const up=ch.filter(x=>x.q>n(x.m.qty)&&x.m.from_loc),dn=ch.filter(x=>x.q<n(x.m.qty)&&x.m.to_loc);
+ for(const loc of new Set(up.map(x=>x.m.from_loc)))if(!chkL(loc,up.filter(x=>x.m.from_loc==loc).map(x=>({ing:x.m.ingredient_id,qty:x.q-n(x.m.qty)}))))return;
+ for(const loc of new Set(dn.map(x=>x.m.to_loc)))if(!chkL(loc,dn.filter(x=>x.m.to_loc==loc).map(x=>({ing:x.m.ingredient_id,qty:n(x.m.qty)-x.q}))))return;
+ try{
+  const at=nd===day(f.at)?null:(nd==today()?new Date().toISOString():nd+'T12:00:00+05:00');
+  for(const x of ch){const m=x.m,d=x.q-n(m.qty);if(d)await applyDelta(m,d);
+   if(x.q==0){const{error}=await SB.from('stock_moves').delete().eq('id',m.id);if(error)throw error;S.mv=S.mv.filter(y=>y.id!=m.id)}
+   else{const p={qty:x.q,note:nn};if(at)p.at=at;const{error}=await SB.from('stock_moves').update(p).eq('id',m.id);if(error)throw error;Object.assign(m,p)}}
+  const lr=S.led.find(l=>l.ref==ref&&l.kind=='return');
+  if(lr){const t=S.mv.filter(m=>m.ref==ref).reduce((s,m)=>s+n(m.qty)*n(m.unitcost),0),{error}=await SB.from('ledger').update({amount:-t}).eq('id',lr.id);if(error)throw error;lr.amount=-t}
+  log('edited',ref);close_();render();toast('Saved · stock corrected')
+ }catch(e){toast(e.message||'Could not save',1)}}
+function editLed(id){const l=S.led.find(x=>x.id==id);if(!l)return;
+ modal(`<h3>Edit ${esc(l.ref)}</h3><div class="grid"><label>Amount (Rs)<input id="el_a" type="number" step="any" value="${Math.abs(n(l.amount))}"></label><label>Date<input id="el_d" type="date" value="${l.bizday}"></label><label>Note<input id="el_n" value="${esc(l.note||'')}"></label></div><div class="row"><button class="b main" style="flex:1" onclick="saveLed('${l.id}')">Save changes</button><button class="b2" tabindex="-1" onclick="close_()">Cancel</button></div>`)}
+async function saveLed(id){const l=S.led.find(x=>x.id==id),a=n($('el_a').value);if(a<=0)return toast('Enter an amount',1);
+ const p={amount:(n(l.amount)<0?-1:1)*a,bizday:$('el_d').value||l.bizday,note:$('el_n').value},{error}=await SB.from(T.led).update(p).eq('id',id);
+ if(error)return toast(error.message,1);Object.assign(l,p);log('edit ledger',l.ref+' '+p.amount);close_();render();toast('Saved')}
 syncWH();
 startApp();
-</script></body></html>
+</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
+</body></html>
