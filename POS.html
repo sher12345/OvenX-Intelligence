@@ -16308,9 +16308,12 @@ window.stkRepRecalcPOS = async function (cid) {
   const setQ = q => { try { localStorage.setItem(KEY, JSON.stringify(q)); } catch (e) {} };
 
   async function send(job) {
+    // one line per stock item: the database rejects the same item twice on a delivery bill
+    const merged = {};
+    (job.lines || []).forEach(l => { const k = String(l.ingredient_id); if (merged[k]) merged[k].qty += l.qty; else merged[k] = { ...l }; });
     const { error } = await sb.rpc('deduct_sale_stock', {
       p_branch: job.branch, p_bizday: job.bizday, p_bill_no: job.billNo || null,
-      p_sale_id: job.saleId ? String(job.saleId) : null, p_lines: job.lines
+      p_sale_id: job.saleId ? String(job.saleId) : null, p_lines: Object.values(merged)
     });
     if (error) throw error;
   }
