@@ -2777,7 +2777,7 @@ function expandSaleItem(item, ctx) {
 
   if (deal || cfg || dealFlavorMap[dealName] || /includes?\s*:/i.test(item.note || '')) {
     res.isDeal = true;
-    let notePart = String(item.note || '').split('|')[0];
+    let notePart = String(item.note || '').split(/\||\bnote\s*:/i)[0];
     let inc = null;                                   // "Includes: 2x Zinger Burger, 1x Reg Fries ..."
     const im = notePart.match(/includes?\s*:\s*([\s\S]*)$/i);
     if (im) { inc = parseIncludes(im[1]); if (!inc.length) inc = null; notePart = notePart.slice(0, im.index); }
