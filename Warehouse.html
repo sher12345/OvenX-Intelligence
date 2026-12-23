@@ -101,7 +101,7 @@ function lockApp(){try{localStorage.removeItem('wh_ok')}catch(e){}location.reloa
 function log(a,d){const r={id:uid(),at:new Date().toISOString(),user_email:USER,wh:WH,action:a,detail:String(d||'').slice(0,200)};S.aud.unshift(r);SB.from('audit').insert(r).then(()=>{})}
 async function ins(k,rows){rows.forEach(r=>r.wh=WH);const{error}=await SB.from(T[k]).insert(rows);if(error){toast(error.message,1);throw error}S[k].push(...rows);if(!['mv','poi','ri','pr'].includes(k)){const r=rows[0];log('add '+k,r.name||r.no||(r.kind+' '+r.amount))}}
 async function upd(k,id,p){const{error}=await SB.from(T[k]).update(p).eq('id',id);if(error){toast(error.message,1);throw error}Object.assign(S[k].find(x=>x.id==id),p);if(k!='po')log('edit '+k,p.name||id)}
-async function load(k){let all=[],p=0;for(;;){const{data,error}=await SB.from(T[k]).select('*').eq('wh',WH).range(p*1000,p*1000+999);if(error)throw error;all.push(...data);if(data.length<1000)break;p++}S[k]=all}
+async function load(k){let all=[],last=null;for(;;){let q=SB.from(T[k]).select('*').eq('wh',WH).order('id').limit(1000);if(last!==null)q=q.gt('id',last);const{data,error}=await q;if(error)throw error;all.push(...data);if(data.length<1000)break;last=data[data.length-1].id}S[k]=all}
 async function boot(){try{await Promise.all(Object.keys(T).map(load));
  const a=await SB.from('audit').select('*').eq('wh',WH).order('at',{ascending:false}).limit(60);S.aud=a.data||[];
  if(!S.loc.length)await ins('loc',[{id:uid(),name:(WH=='rimini'?'Rimini':'OvenX')+' Warehouse',type:'warehouse'},{id:uid(),name:(WH=='rimini'?'Rimini':'OvenX')+' Outlet',type:'outlet'},{id:uid(),name:(WH=='rimini'?'Rimini':'OvenX')+' Kitchen',type:'kitchen'}]);
@@ -121,10 +121,11 @@ async function badd(l,i,q,e){const id=bkey(l,i,e);let r=S.bat.find(x=>x.id==id);
 async function bcons(l,i,q){const out=[];let left=q;const L=S.bat.filter(x=>x.location_id==l&&x.ingredient_id==i&&n(x.qty)>0).sort((a,b)=>(a.expiry||'9999').localeCompare(b.expiry||'9999'));
  for(const b of L){if(left<=0)break;const t=Math.min(n(b.qty),left);b.qty=n(b.qty)-t;left-=t;out.push({e:b.expiry,q:t});chk(await SB.from('batches').upsert(b))}
  if(left>0)out.push({e:null,q:left});return out}
-async function move(m){const q=m.qty,r={id:uid(),type:m.type,ingredient_id:m.ing,from_loc:m.from||null,to_loc:m.to||null,qty:q,unitcost:m.cost||ingOf(m.ing).costperunit||0,ref:m.ref||'',note:m.note||'',by_user:USER,at:m.date==today()?new Date().toISOString():m.date+'T12:00:00+05:00'};
- await ins('mv',[r]);let parts=[{e:m.exp||null,q}];
- if(m.from){parts=await bcons(m.from,m.ing,q);await bump(m.from,m.ing,-q)}
- if(m.to){for(const p of parts)await badd(m.to,m.ing,p.q,p.e);await bump(m.to,m.ing,q)}}
+async function post(list,ledger){const rows=list.map(m=>({id:uid(),type:m.type,ingredient_id:+m.ing,from_loc:m.from||null,to_loc:m.to||null,qty:m.qty,unitcost:m.cost||ingOf(m.ing).costperunit||0,ref:m.ref||'',note:m.note||'',by_user:USER,at:m.date==today()?new Date().toISOString():m.date+'T12:00:00+05:00',wh:WH,exp:m.exp||null}));
+ const{error}=await SB.rpc('post_moves',{p_moves:rows,p_ledger:ledger||null});
+ if(error){toast('Not confirmed. Refresh and check History before retrying. '+error.message,1);throw error}
+ await Promise.all(['lv','bat','mv','ing',...(ledger?['led']:[])].map(load));S.ing.sort((a,b)=>a.name.localeCompare(b.name))}
+const move=m=>post([m]);
 // ledger core
 const bal=p=>n(p.opening)+S.led.filter(l=>l.party_id==p.id).reduce((s,l)=>s+n(l.amount),0);
 const led=(party,kind,amount,date,ref,note)=>ins('led',[{id:uid(),party_id:party,bizday:date,kind,amount,ref:ref||'',note:note||'',createdat:new Date().toISOString(),by_user:USER}]);
@@ -151,7 +152,8 @@ function avail(r){const a=r.querySelector('.av');if(!a)return;const i=r.querySel
  a.textContent=s?(s+(low?' · not enough stock':'')):'';
  a.style.cssText='grid-column:1/-1;flex:1 0 100%;'+(s?'font-size:15px;font-weight:700;padding:8px 12px;border-radius:10px;margin:2px 0 6px;background:'+(low?'var(--bads);color:var(--bad)':'var(--oks);color:var(--ok)'):'')}
 function calc(){document.querySelectorAll('.ln').forEach(avail);if(D&&D.price&&$('tot'))$('tot').textContent='Total '+money([...document.querySelectorAll('.ln')].reduce((s,r)=>s+n(r.querySelector('.q').value)*n(r.querySelector('.p').value),0))}
-async function saveDoc(){const h={};D.head.forEach(f=>h[f.k]=$('h_'+f.k).value);const L=D.nl?[]:lines();if(!D.nl&&!L.length)return toast('Add at least one item',1);
+function badLine(sel){for(const r of document.querySelectorAll(sel)){const it=r.querySelector('.it'),q=r.querySelector('.q');if(!it.value.trim()&&!q.value)continue;const why=!resolveIt(it)?'pick an item from the list':n(q.value)<=0?'enter a quantity, or remove the line with ×':'';if(why){toast('Not saved. '+(it.value.trim()||'A line')+': '+why,1);(it.dataset.id?q:it).focus();return true}}return false}
+async function saveDoc(){if(!D.nl&&badLine('#lines .ln'))return;const h={};D.head.forEach(f=>h[f.k]=$('h_'+f.k).value);const L=D.nl?[]:lines();if(!D.nl&&!L.length)return toast('Add at least one item',1);
  try{await D.save(h,L);close_();render();toast('Saved')}catch(e){console.error(e)}}
 const lowWarn=(from,L)=>{const x=L.filter(l=>qty(from,l.ing)<l.qty).map(l=>ingOf(l.ing).name);return !x.length||confirm('Not enough stock at '+locName(from)+' for: '+x.join(', ')+'.\nContinue anyway?')};
 const locs=t=>S.loc.filter(l=>!t||t.includes(l.type)).map(l=>[l.id,l.name]),parts=t=>S.par.filter(p=>p.type==t&&p.active!==false).map(p=>[p.id,p.name]);
@@ -159,25 +161,28 @@ const locs=t=>S.loc.filter(l=>!t||t.includes(l.type)).map(l=>[l.id,l.name]),part
 function newPO(){if(!parts('vendor').length){go('led');return toast('Add a vendor in Accounts first',1)}
  doc({title:'New purchase order',hint:'Stock and the vendor bill are added when you tap Receive.',price:1,head:[{k:'v',l:'Vendor',t:'select',o:parts('vendor')},{k:'d',l:'Date',t:'date',v:today()},{k:'l',l:'Deliver to',t:'select',o:locs(['warehouse'])},{k:'note',l:'Vendor invoice no.'}],
  save:async(h,L)=>{const id=uid();await ins('po',[{id,no:'PO-'+(1001+S.po.length),party_id:h.v,bizday:h.d,loc_id:h.l,status:'open',total:L.reduce((s,l)=>s+l.qty*l.price,0),note:h.note,created_at:new Date().toISOString(),by_user:USER}]);await ins('poi',L.map(l=>({id:uid(),po_id:id,ingredient_id:l.ing,qty:l.qty,price:l.price,expiry:l.exp})))}})}
-async function receivePO(id){const po=S.po.find(p=>p.id==id),it=S.poi.filter(i=>i.po_id==id);if(!confirm(`Receive ${po.no} into ${locName(po.loc_id)}?\nStock goes up, prices update and a bill of ${money(po.total)} is added to the vendor account.`))return;
- for(const i of it){await move({type:'in',ing:i.ingredient_id,to:po.loc_id,qty:n(i.qty),cost:n(i.price),exp:i.expiry,ref:po.no,date:today()});if(n(i.price)>0)await upd('ing',i.ingredient_id,{costperunit:n(i.price)})}
- await led(po.party_id,'bill',n(po.total),today(),po.no,po.note?'Invoice '+po.note:'Goods received');await upd('po',id,{status:'received'});log('received',po.no);render();toast('Received · stock and bill updated')}
+async function receivePO(id){const po=S.po.find(p=>p.id==id);if(!confirm(`Receive ${po.no} into ${locName(po.loc_id)}?\nStock goes up, prices update and a bill of ${money(po.total)} is added to the vendor account.`))return;
+ const{error}=await SB.rpc('receive_po',{p_id:id,p_user:USER});
+ if(error)toast(error.message,1);
+ await Promise.all(['po','ing','lv','bat','mv','led'].map(load));S.ing.sort((a,b)=>a.name.localeCompare(b.name));render();
+ if(!error){log('received',po.no);toast('Received · stock and bill updated')}}
 async function cancelPO(id){if(confirm('Cancel this order?')){await upd('po',id,{status:'cancelled'});log('cancelled',S.po.find(p=>p.id==id).no);render()}}
 function retDoc(){if(!parts('vendor').length)return toast('Add a vendor first',1);
  doc({title:'Return goods to vendor',hint:'Removes stock from the warehouse and reduces what you owe the vendor.',price:1,btn:'Post return',head:[{k:'v',l:'Vendor',t:'select',o:parts('vendor')},{k:'d',l:'Date',t:'date',v:today()},{k:'l',l:'Return from',t:'select',o:locs(['warehouse'])},{k:'note',l:'Reason'}],
- save:async(h,L)=>{if(!lowWarn(h.l,L))throw 0;const t=L.reduce((s,l)=>s+l.qty*l.price,0),ref='RET-'+uid().slice(-4).toUpperCase();for(const l of L)await move({type:'return',ing:l.ing,from:h.l,qty:l.qty,cost:l.price,ref,note:h.note,date:h.d});await led(h.v,'return',-t,h.d,ref,h.note)}})}
+ save:async(h,L)=>{if(!lowWarn(h.l,L))throw 0;const t=L.reduce((s,l)=>s+l.qty*l.price,0),ref='RET-'+uid().slice(-4).toUpperCase();await post(L.map(l=>({type:'return',ing:l.ing,from:h.l,qty:l.qty,cost:l.price,ref,note:h.note,date:h.d})),{id:uid(),party_id:h.v,bizday:h.d,kind:'return',amount:-t,ref,note:h.note||'',by_user:USER,wh:WH})}})}
 function mvDoc(type){const c={transfer:['Send stock to outlet','warehouse','outlet'],issue:['Issue stock to kitchen','outlet','kitchen']}[type];
- if(type=='waste')return doc({title:'Record wastage / write-off',hint:'Removes spoiled, expired or damaged stock (earliest expiry first).',btn:'Record wastage',head:[{k:'f',l:'Location',t:'select',o:locs()},{k:'d',l:'Date',t:'date',v:today()},{k:'note',l:'Reason (expired, spoiled, dropped…)'}],save:async(h,L)=>{if(!lowWarn(h.f,L))throw 0;const ref=rf('WST');for(const l of L)await move({type:'waste',ing:l.ing,from:h.f,qty:l.qty,ref,note:h.note,date:h.d})}});
- if(type=='opening')return doc({title:'Add opening stock',hint:'Starting quantities. Add expiry dates where they apply.',exp:1,btn:'Add stock',head:[{k:'t',l:'Location',t:'select',o:locs()},{k:'d',l:'Date',t:'date',v:today()},{k:'note',l:'Note',v:'Opening balance'}],save:async(h,L)=>{const ref=rf('OPN');for(const l of L)await move({type:'opening',ing:l.ing,to:h.t,qty:l.qty,exp:l.exp,ref,note:h.note,date:h.d})}});
+ if(type=='waste')return doc({title:'Record wastage / write-off',hint:'Removes spoiled, expired or damaged stock (earliest expiry first).',btn:'Record wastage',head:[{k:'f',l:'Location',t:'select',o:locs()},{k:'d',l:'Date',t:'date',v:today()},{k:'note',l:'Reason (expired, spoiled, dropped…)'}],save:async(h,L)=>{if(!lowWarn(h.f,L))throw 0;const ref=rf('WST');await post(L.map(l=>({type:'waste',ing:l.ing,from:h.f,qty:l.qty,ref,note:h.note,date:h.d})))}});
+ if(type=='opening')return doc({title:'Add opening stock',hint:'Starting quantities. Add expiry dates where they apply.',exp:1,btn:'Add stock',head:[{k:'t',l:'Location',t:'select',o:locs()},{k:'d',l:'Date',t:'date',v:today()},{k:'note',l:'Note',v:'Opening balance'}],save:async(h,L)=>{const ref=rf('OPN');await post(L.map(l=>({type:'opening',ing:l.ing,to:h.t,qty:l.qty,exp:l.exp,ref,note:h.note,date:h.d})))}});
  doc({title:c[0],hint:type=='transfer'?'Moves stock from the warehouse to an outlet. Expiry dates travel with the stock.':'Moves stock from an outlet to its kitchen.',btn:'Post',head:[{k:'f',l:'From',t:'select',o:locs(c[1]=='outlet'?['outlet','warehouse']:[c[1]])},{k:'t',l:'To',t:'select',o:locs(c[2]=='kitchen'?['kitchen']:['outlet','kitchen'])},{k:'d',l:'Date',t:'date',v:today()},{k:'note',l:'Note'}],
- save:async(h,L)=>{if(h.f==h.t){toast('From and To must differ',1);throw 0}if(!lowWarn(h.f,L))throw 0;const ref=type.slice(0,3).toUpperCase()+'-'+uid().slice(-4).toUpperCase();for(const l of L)await move({type,ing:l.ing,from:h.f,to:h.t,qty:l.qty,ref,note:h.note,date:h.d})}})}
+ save:async(h,L)=>{if(h.f==h.t){toast('From and To must differ',1);throw 0}if(!lowWarn(h.f,L))throw 0;const ref=type.slice(0,3).toUpperCase()+'-'+uid().slice(-4).toUpperCase();await post(L.map(l=>({type,ing:l.ing,from:h.f,to:h.t,qty:l.qty,ref,note:h.note,date:h.d})))}})}
 // stock count with variance
 function countDoc(l){l=l||central();
  modal(`<h3>Stock count</h3><div class="row" style="margin-bottom:8px"><select onchange="countDoc(this.value)">${S.loc.map(x=>`<option value="${x.id}" ${x.id==l?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div><p class="mut" style="font-size:13px;margin-bottom:8px">Enter what you physically counted. Leave blank to skip. Enter = next item. Differences are posted as "Count fix" and logged.</p><div class="tw" style="max-height:52vh;overflow:auto"><table><tr><th>Item<th class=r>System<th>Counted<th></tr>${ings().map(i=>`<tr><td>${esc(i.name)}<td class=r>${q3(qty(l,i.id))} ${i.unit}<td><input class="cc" data-i="${i.id}" data-q="${qty(l,i.id)}" type="number" step="any" style="width:100px" oninput="cv(this)"><td><b></b></tr>`).join('')}</table></div><div class="row" style="margin-top:10px"><button class="b main" style="flex:1" onclick="saveCount('${l}')">Post count</button><button class="b2" tabindex="-1" onclick="close_()">Cancel</button></div>`);document.querySelector('.cc')?.focus()}
 function cv(e){const d=n(e.value)-n(e.dataset.q),b=e.parentNode.nextSibling.firstChild;b.textContent=e.value===''||!d?'':(d>0?'+':'')+q3(d);b.className=d<0?'bad':'ok'}
-async function saveCount(l){const ref='CNT-'+uid().slice(-4).toUpperCase();let c=0,v=0;
+async function saveCount(l){const ref='CNT-'+uid().slice(-4).toUpperCase();let c=0,v=0;const P=[];
  for(const e of document.querySelectorAll('.cc')){if(e.value==='')continue;const i=+e.dataset.i,d=n(e.value)-n(e.dataset.q);if(!d)continue;c++;v+=d*n(ingOf(i).costperunit);
-  await move({type:'adjust',ing:i,from:d<0?l:null,to:d>0?l:null,qty:Math.abs(d),ref,note:'Stock count variance',date:today()})}
+  P.push({type:'adjust',ing:i,from:d<0?l:null,to:d>0?l:null,qty:Math.abs(d),ref,note:'Stock count variance',date:today()})}
+ if(P.length)await post(P);
  log('stock count',locName(l)+': '+c+' differences, net '+money(v));close_();render();toast(c?c+' items adjusted · net '+money(v):'Count matches. No changes.')}
 // accounts / items
 function partyDoc(){doc({title:'New account',nl:1,head:[{k:'name',l:'Name'},{k:'type',l:'Type',t:'select',o:[['vendor','Vendor (we pay them)'],['customer','Customer (owes us)'],['staff','Staff (advance / credit)']],v:sub.led},{k:'phone',l:'Phone'},{k:'op',l:'Opening balance (Rs)',t:'number',v:0}],
@@ -406,7 +411,7 @@ function rqGive(i,v){window._gv[i]=v===''?0:n(v);rqTot()}
 function rqCsv(){const l=window._rl;csv([['Item','Unit','Par','At location','Warehouse','Should give','Kitchen asked','Give now'],...rqRows(l).map(i=>{const c=rqc(l,i.id);return[i.name,i.unit,c.par,c.cur,c.wh,c.sug,c.ask??'',n($('gv'+i.id)?.value)]})],'kitchen-list-'+today())}
 async function rqPost(){const l=window._rl,c=central(),L=[];document.querySelectorAll('[id^=gv]').forEach(e=>{const q=n(e.value);if(q>0)L.push({ing:e.id.slice(2),qty:q})});
  if(!L.length)return toast('Nothing to give',1);if(!lowWarn(c,L))return;
- const ref=rf('TRA');try{for(const x of L)await move({type:'transfer',ing:x.ing,from:c,to:l,qty:x.qty,ref,note:'Kitchen list',date:today()});window._rq={};window._gv={};render();toast('Sent '+L.length+' items to '+locName(l)+' · '+ref)}catch(e){console.error(e)}}
+ const ref=rf('TRA');try{await post(L.map(x=>({type:'transfer',ing:x.ing,from:c,to:l,qty:x.qty,ref,note:'Kitchen list',date:today()})));window._rq={};window._gv={};render();toast('Sent '+L.length+' items to '+locName(l)+' · '+ref)}catch(e){console.error(e)}}
 V.req=function(){const L=S.loc.filter(l=>l.type!='warehouse');if(!L.find(l=>l.id==window._rl))window._rl=L[0]?.id;const l=window._rl;
  if(!l)return ph('Kitchen list','Add an outlet or kitchen location first (Stock → + Location).');
  const rows=rqRows(l),gt=rows.reduce((a,i)=>{const g=n(gvOf(i.id,rqc(l,i.id)));return[a[0]+(g>0?1:0),a[1]+g*n(i.costperunit)]},[0,0]),
@@ -429,10 +434,10 @@ function mbCalc(){const r=S.rec.find(x=>x.id==window._mb);if(!r)return;const m=n
 async function mbSave(){const r=S.rec.find(x=>x.id==window._mb),m=n($('mm').value),d=$('mdt').value||today();if(!r||m<=0)return toast('Enter the number of batches',1);
  const c=central(),inp=S.ri.filter(x=>x.recipe_id==r.id).map(x=>({ing:x.ingredient_id,qty:n(x.qty)*m}));if(!lowWarn(c,inp))return;
  const no=rf('BAT'),oq=n(r.out_qty)*m,cost=inp.reduce((s,x)=>s+x.qty*n(ingOf(x.ing).costperunit),0),cpu=oq?cost/oq:0,exp=n(r.shelf_days)>0?new Date(+new Date(d)+n(r.shelf_days)*864e5).toISOString().slice(0,10):null;
- try{for(const x of inp)await move({type:'prod_out',ing:x.ing,from:c,qty:x.qty,ref:no,note:'Used in '+r.name,date:d});
- await move({type:'prod_in',ing:r.out_ing,to:c,qty:oq,cost:cpu,exp,ref:no,note:r.name+' x '+m,date:d});
+ try{await post([...inp.map(x=>({type:'prod_out',ing:x.ing,from:c,qty:x.qty,ref:no,note:'Used in '+r.name,date:d})),
+ {type:'prod_in',ing:r.out_ing,to:c,qty:oq,cost:cpu,exp,ref:no,note:r.name+' x '+m,date:d}]);
  await ins('run',[{id:uid(),no,recipe_id:r.id,recipe_name:r.name,mult:m,out_ing:r.out_ing,out_qty:oq,cost,bizday:d,note:$('mn').value,created_at:new Date().toISOString(),by_user:USER}]);
- if(cpu>0)await upd('ing',r.out_ing,{costperunit:cpu});close_();render();toast(no+' made · '+q3(oq)+' '+ingOf(r.out_ing).unit+' '+ingOf(r.out_ing).name)}catch(e){console.error(e)}}
+ close_();render();toast(no+' made · '+q3(oq)+' '+ingOf(r.out_ing).unit+' '+ingOf(r.out_ing).name)}catch(e){console.error(e)}}
 V.prod=function(){const c=central(),mo=today().slice(0,7),mvm=S.mv.filter(m=>day(m.at).slice(0,7)==mo),sm=(o,ty,f)=>mvm.filter(m=>m.ingredient_id==o&&ty.includes(m.type)&&(!f||m.from_loc==c)).reduce((s,m)=>s+n(m.qty),0);
  const cost=r=>S.ri.filter(x=>x.recipe_id==r.id).reduce((s,x)=>s+n(x.qty)*n(ingOf(x.ingredient_id).costperunit),0),outs=[...new Set(S.rec.map(r=>String(r.out_ing)))];
  const th=h=>'<tr>'+h.map((x,i)=>`<th class="${i&&i<h.length-1?'r':''}">${x}`).join('')+'</tr>';
@@ -471,10 +476,13 @@ function editPO(id){
    const dq={},pr={};L.forEach(l=>{dq[l.ing]=(dq[l.ing]||0)+l.qty;pr[l.ing]=l.price});
    old.forEach(i=>dq[i.ingredient_id]=(dq[i.ingredient_id]||0)-n(i.qty));
    if(!lowWarn(loc,Object.keys(dq).filter(k=>dq[k]<0).map(k=>({ing:+k,qty:-dq[k]}))))throw 0;
+   const av={};for(const k of Object.keys(dq)){const o=old.filter(i=>i.ingredient_id==k),nw=L.filter(l=>l.ing==k),H=total(k),C=n(ingOf(k).costperunit),H2=H+dq[k],
+     V2=H*C+nw.reduce((s,l)=>s+l.qty*l.price,0)-o.reduce((s,i)=>s+n(i.qty)*n(i.price),0);av[k]=H2>0&&V2>0?Math.round(V2/H2*1e4)/1e4:C}
    for(const k of Object.keys(dq)){const d=dq[k];if(Math.abs(d)<1e-9)continue;
     await move({type:d>0?'in':'return',ing:+k,from:d<0?loc:null,to:d>0?loc:null,qty:Math.abs(d),cost:pr[k]||n(old.find(i=>i.ingredient_id==k)?.price),ref:po.no,note:'Order edited',date:today()})}
    for(const m of S.mv.filter(m=>m.ref==po.no&&m.type=='in'&&pr[m.ingredient_id]!==undefined&&n(m.unitcost)!=pr[m.ingredient_id])){
     const{error}=await SB.from('stock_moves').update({unitcost:pr[m.ingredient_id]}).eq('id',m.id);if(error){toast(error.message,1);throw error}m.unitcost=pr[m.ingredient_id]}
+   for(const k in av)await upd('ing',+k,{costperunit:av[k]});
    const note=h.note?'Invoice '+h.note:'Goods received';
    if(bill){const{error}=await SB.from('ledger').update({amount:tot,party_id:h.v,note}).eq('id',bill.id);if(error){toast(error.message,1);throw error}Object.assign(bill,{amount:tot,party_id:h.v,note})}
    else await led(h.v,'bill',tot,today(),po.no,note)}
@@ -498,6 +506,7 @@ function editMove(ref){
  const ms=S.mv.filter(m=>m.ref==ref).sort((a,b)=>a.at.localeCompare(b.at));if(!ms.length)return;const f=ms[0];
  modal(`<h3>Edit ${esc(ref)}</h3><div class="kb">Change quantities, date or note. Set a quantity to 0 to remove that line. Stock is corrected automatically.</div><div class="grid"><label>Date<input id="em_d" type="date" value="${day(f.at)}"></label><label>Note<input id="em_n" value="${esc(f.note||'')}"></label></div><div class="tw"><table><tr><th>Item<th class=r>Qty<th class=r>Unit cost</tr>${ms.map(m=>`<tr><td>${esc(ingOf(m.ingredient_id).name)} <span class="mut">${ingOf(m.ingredient_id).unit}</span><td class=r><input class="emq" data-id="${m.id}" type="number" step="any" value="${n(m.qty)}" style="width:100px"><td class=r>${money(m.unitcost)}</tr>`).join('')}</table></div>${f.type=='adjust'?'':'<div id="emlines" style="margin-top:10px"></div><button class="b2" tabindex="-1" onclick="emAdd()">+ Add item</button>'}<div class="row" style="margin-top:12px"><button class="b main" style="flex:1" onclick="saveMove('${esc(ref)}')">Save changes</button><button class="b2" tabindex="-1" onclick="close_()">Cancel</button></div>`)}
 async function saveMove(ref){
+ if(badLine('#emlines .ln'))return;
  const ms=S.mv.filter(m=>m.ref==ref),f=ms[0],nd=$('em_d').value||day(f.at),nn=$('em_n').value;
  const ch=[...document.querySelectorAll('.emq')].filter(e=>e.value!=='').map(e=>({m:ms.find(x=>x.id==e.dataset.id),q:n(e.value)})).filter(x=>x.m&&x.q>=0);
  const chkL=(loc,L)=>!L.length||lowWarn(loc,L);
@@ -511,7 +520,7 @@ async function saveMove(ref){
   for(const x of ch){const m=x.m,d=x.q-n(m.qty);if(d)await applyDelta(m,d);
    if(x.q==0){const{error}=await SB.from('stock_moves').delete().eq('id',m.id);if(error)throw error;S.mv=S.mv.filter(y=>y.id!=m.id)}
    else{const p={qty:x.q,note:nn};if(at)p.at=at;const{error}=await SB.from('stock_moves').update(p).eq('id',m.id);if(error)throw error;Object.assign(m,p)}}
-  for(const l of add)await move({type:f.type,ing:l.ing,from:f.from_loc,to:f.to_loc,qty:l.qty,ref,note:nn,date:nd});
+  await post(add.map(l=>({type:f.type,ing:l.ing,from:f.from_loc,to:f.to_loc,qty:l.qty,ref,note:nn,date:nd})));
   const lr=S.led.find(l=>l.ref==ref&&l.kind=='return');
   if(lr){const t=S.mv.filter(m=>m.ref==ref).reduce((s,m)=>s+n(m.qty)*n(m.unitcost),0),{error}=await SB.from('ledger').update({amount:-t}).eq('id',lr.id);if(error)throw error;lr.amount=-t}
   log('edited',ref);close_();render();toast('Saved · stock corrected')
@@ -526,5 +535,8 @@ async function saveLed(id){const l=S.led.find(x=>x.id==id),a=n($('el_a').value);
  if(error)return toast(error.message,1);Object.assign(l,p);log('edit ledger',l.ref+' '+p.amount);close_();render();toast('Saved')}
 syncWH();
 startApp();
-</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
+</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous">// block double taps
+let BUSY=false;
+for(const f of ['saveDoc','saveMove','saveLed','saveCount','receivePO','rqPost','mbSave','vaSave']){const run=window[f];window[f]=async(...a)=>{if(BUSY)return toast('Still saving, please wait');BUSY=true;const B=[...document.querySelectorAll('button')].filter(b=>!b.disabled);B.forEach(b=>b.disabled=true);try{return await run(...a)}finally{BUSY=false;B.forEach(b=>b.disabled=false)}}}
+</script>
 </body></html>
