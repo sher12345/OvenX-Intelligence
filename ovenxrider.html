@@ -492,8 +492,10 @@ const{error}=await sb.from('rider_attendance').update(upd).eq('id',ex.id);if(err
 riderId=ex.id;dutyStatus=upd.status||ex.status;showToast('Welcome back, '+name)}
 else{const{data,error}=await sb.from('rider_attendance').insert([{name,phone:'0'+normPhone(phone),branch,status:'on-duty',punched_in:new Date().toISOString(),punched_out:null}]).select().single();
 if(error)throw error;riderId=data.id;dutyStatus='on-duty';showToast('Shift started')}
-}catch(e){let sv=null;try{sv=(JSON.parse(localStorage.getItem('ovenx_rider_session')||'null')||{}).riderId}catch(_){}
-riderId=sv||('local-'+Date.now());showToast('Offline mode','error');console.error(e)}
+}catch(e){console.error(e);let sv=null;try{sv=JSON.parse(localStorage.getItem('ovenx_rider_session')||'null')}catch(_){}
+/* offline: reuse the saved ID only if it belongs to this same rider and branch */
+if(sv&&sv.riderId&&!String(sv.riderId).startsWith('local-')&&normPhone(sv.phone)===normPhone(phone)&&sv.branch===branch){riderId=sv.riderId;showToast('Offline mode','error')}
+else{riderId=null;return serr('Could not log in. Check your internet and try again.')}}
 try{if(riderId&&!String(riderId).startsWith('local-'))localStorage.setItem('ovenx_rider_session',JSON.stringify({name,phone,branch,riderId:String(riderId),ts:Date.now()}))}catch(e){}
 $('splash').style.display='none';$('app').classList.add('on');
 $('me-n').textContent=name;$('me-p').textContent=phone;$('me-b').textContent=branch==='BWP'?'Bahawalpur':'Multan';
