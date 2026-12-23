@@ -236,7 +236,7 @@ const stat=(l,v,s,c)=>`<div class="stat ${c||''}"><small>${l}</small><b>${v}</b>
 const batches=()=>S.bat.filter(b=>n(b.qty)>0&&b.expiry).sort((a,b)=>a.expiry.localeCompare(b.expiry));
 const V={
 dash(){const t0=today(),c=central(),vs=S.par.filter(p=>p.type=='vendor'),
- val=S.lv.reduce((s,x)=>s+n(x.qty)*n(ingOf(x.ingredient_id).costperunit),0),pb=vs.reduce((s,p)=>s+Math.max(0,bal(p)),0),
+ val=S.lv.filter(x=>S.loc.find(l=>l.id==x.location_id)?.type=='warehouse').reduce((s,x)=>s+n(x.qty)*n(ingOf(x.ingredient_id).costperunit),0),pb=vs.reduce((s,p)=>s+Math.max(0,bal(p)),0),
  bt=batches(),ex=bt.filter(b=>dd(b.expiry)<0),sn=bt.filter(b=>dd(b.expiry)>=0&&dd(b.expiry)<=7),
  low=ings().filter(i=>n(i.minlevel)>0&&qty(c,i.id)<=n(i.minlevel)),op=S.po.filter(p=>p.status=='open'),
  tm=S.mv.filter(m=>day(m.at)==t0).sort((a,b)=>b.at.localeCompare(a.at)),
@@ -249,7 +249,7 @@ dash(){const t0=today(),c=central(),vs=S.par.filter(p=>p.type=='vendor'),
  ...(op.length?[tr('Waiting','warn',`${op.length} purchase order${op.length>1?'s':''} not yet received`,`<button class="b2 sm sp" onclick="go('buy')">View</button>`)]:[]),
  ...vs.filter(p=>bal(p)>0).sort((a,b)=>bal(b)-bal(a)).slice(0,3).map(p=>tr('Payable','warn',`You owe ${esc(p.name)} ${money(bal(p))}`,`<button class="b2 sm sp" onclick="payDoc('${p.id}','pay')">Pay</button>`))];
  return ph('Today',new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'}),`<button class="b2" onclick="countDoc()">Stock count</button><button class="b" onclick="newPO()">+ New order</button>`)+
- `<div class="sec">Health</div><div class="stats">${stat('Stock value',money(val),'All locations')}${stat('Expired · expiring',ex.length+' · '+sn.length,'Expired · within 7 days',ex.length?'r':sn.length?'o':'g')}${stat('Low stock',low.length,'At or below alert level',low.length?'o':'g')}${stat('You owe vendors',money(pb),'Total payable',pb?'r':'g')}</div>
+ `<div class="sec">Health</div><div class="stats">${stat('Stock value',money(val),'Warehouse only')}${stat('Expired · expiring',ex.length+' · '+sn.length,'Expired · within 7 days',ex.length?'r':sn.length?'o':'g')}${stat('Low stock',low.length,'At or below alert level',low.length?'o':'g')}${stat('You owe vendors',money(pb),'Total payable',pb?'r':'g')}</div>
  <div class="sec">Today so far</div><div class="stats">${stat('Received',sm(['in']).length+' lines',money(vv(['in'])))}${stat('Sent to outlets',sm(['transfer']).length+' lines',money(vv(['transfer'])))}${stat('Used in kitchen',sm(['issue']).length+' lines',money(vv(['issue'])))}${stat('Wasted',money(vv(['waste'])),sm(['waste']).length+' lines',vv(['waste'])>0?'r':'g')}</div>
  <div class="card"><h3>Needs attention</h3><p class="sub">Most urgent first: expiry, low stock, orders and bills.</p>${todo.join('')||'<span class="ok">All clear. Nothing needs action right now.</span>'}</div>
  <div class="card"><h3>Quick actions</h3><div class="qa" style="margin-top:10px"><button onclick="newPO()">🧾 New purchase order<small>Order from a vendor</small></button><button onclick="mvDoc('transfer')">🚚 Send to outlet<small>Warehouse → Outlet</small></button><button onclick="mvDoc('issue')">🍕 Issue to kitchen<small>Outlet → Kitchen</small></button><button onclick="mvDoc('waste')">🗑️ Record wastage<small>Spoiled or expired</small></button></div></div>
