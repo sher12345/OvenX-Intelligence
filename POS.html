@@ -3869,11 +3869,69 @@ function _captureWebLock(order, kitchenSubtotal) {
     console.warn('_captureWebLock failed:', e.message);
   }
 }
+// Tax rule: Cash = 16% on Dine-In only, Card/Online = 8%
+function _taxSetup(orderType, method) {
+  const m = String(method || 'cash').toLowerCase();
+  const taxType = m === 'card' ? 'card' : ['online','bank','jazzcash'].includes(m) ? 'online' : 'cash';
+  const taxPercent = taxType !== 'cash' ? 8 : (orderType === 'Dine-In' ? 16 : 0);
+  return { taxType, taxPercent, taxEnabled: taxPercent > 0 };
+}
+// The kitchen row's payment_method decides which tax button and % the POS shows
+function _syncPayMethod(order) {
+  const pm = order.payment_method;
+  const tname = Object.keys(tableOrders).find(t => tableOrders[t].id === order.id || tableOrders[t].webOrderId === order.id);
+  const ord = tname && tableOrders[tname];
+  if (!ord || !pm || pm === ord.dbPay) return;            // only act when it is new or changed
+  const first = ord.dbPay === undefined;
+  ord.dbPay = pm;
+  const isCurrent = currentOrder.table === tname;
+  if (isCurrent) currentOrder.dbPay = pm;
+  const s = _taxSetup(ord.type, pm);
+  if (first && !ord.fromWeb && s.taxType === 'cash') return; // plain POS order, leave as is
+  if ((ord.taxType || 'cash') === s.taxType && ord.taxPercent === s.taxPercent) return;
+  Object.assign(ord, s);
+  if (isCurrent) {
+    Object.assign(currentOrder, s);
+    taxEnabled = s.taxEnabled; taxPercent = s.taxPercent;
+    document.getElementById('tax-pct').value = s.taxPercent;
+    document.getElementById('tax-pct').style.opacity = s.taxEnabled ? '1' : '0.4';
+    document.getElementById('tax-toggle-btn').classList.toggle('on', s.taxEnabled);
+    syncTaxTypeUI(s.taxType);
+    renderOrderTotals();
+  }
+  _saveActiveTable(tname, ord);
+}
+// Pull items added with RECALL in the Kitchen Panel into an already-loaded POS table
+function _mergeRecallItems(order) {
+  const tname = Object.keys(tableOrders).find(t => tableOrders[t].id === order.id || tableOrders[t].webOrderId === order.id);
+  const ord = tname && tableOrders[tname];
+  if (!ord || !ord.items || !ord.items.length) return;   // unloaded tables read everything on open
+  const key = i => i.name + '|' + i.price + '|' + i.note;
+  const isRecall = i => /RECALL/.test(i.note || '') && !i.returned;
+  const count = list => list.filter(isRecall).reduce((m, i) => (m[key(i)] = (m[key(i)] || 0) + i.qty, m), {});
+  const inDb = parseItemsFromText(order.items, 0, false).filter(isRecall);
+  const dbQty = count(inDb), posQty = count(ord.items), seen = ord.recallSeen || {};
+  let changed = false;
+  Object.keys(dbQty).forEach(k => {
+    const extra = dbQty[k] - Math.max(seen[k] || 0, posQty[k] || 0);
+    if (extra > 0) { ord.items.push({ ...inDb.find(i => key(i) === k), qty: extra }); changed = true; }
+    seen[k] = Math.max(seen[k] || 0, dbQty[k]);
+  });
+  ord.recallSeen = seen;
+  if (!changed) return;
+  if (currentOrder.table === tname) {
+    currentOrder.items = ord.items.map(i => ({ ...i }));
+    currentOrder.recallSeen = seen;
+    renderOrderItems();
+  }
+  _saveActiveTable(tname, ord);
+  showToast('➕ Recall item added → ' + tname, 'success');
+}
 async function pollWebOrders() {
   if (!sb || !isOnline) return;
   try {
     const { data, error } = await sb.from('kitchen_orders')
-      .select('id, type, location, status, subtotal, delivery_fee, created_at, customer_name, phone, source, tax, discount')
+      .select('id, type, location, status, subtotal, delivery_fee, created_at, customer_name, phone, source, tax, discount, payment_method, items')
       .eq('branch', activeBranch)
       .in('status', ['WAITING','PREPARING','READY'])
       .order('created_at', { ascending: false })
@@ -3895,6 +3953,8 @@ async function pollWebOrders() {
     const newPending = [];
 
     for (const order of data) {
+      _syncPayMethod(order);                                     // card/online from the kitchen row
+      _mergeRecallItems(order);                                  // must run before the POS skip
       if (order.source === 'POS') continue;                       // POS handles its own orders
       if (voidedOrderIds.has(order.id) || paidOrderIds.has(order.id)) continue;
       // already sitting on some table? (prevents duplicates, e.g. takeaway moved to TK-3)
@@ -3954,7 +4014,7 @@ async function pollWebOrders() {
           showTableConflictModal(tableId, {
             table: tableId, type: orderType, items: [], startTime: parsedTime,
             id: order.id, webOrderId: order.id, fromWeb: true,
-            confirmed: order.status !== 'WAITING', subtotal: order.subtotal, webTax: Number(order.tax) || 0,
+            confirmed: order.status !== 'WAITING', subtotal: order.subtotal, webTax: Number(order.tax) || 0, ..._taxSetup(orderType, order.payment_method),
             customerName: order.customer_name || '', customerPhone: order.phone || '',
             scEnabled: orderType === 'Dine-In', scPct: 7, sentToKitchen: true, staff: 'Web'
           }, existing);
@@ -3970,11 +4030,9 @@ async function pollWebOrders() {
         deliveryCharge: orderType === 'Delivery' ? (Number(order.delivery_fee) || 0) : 0, // ✅ Pulls delivery fee
         deliveryAddress: orderType === 'Delivery' ? (order.location || '') : '', // ✅ Pulls actual address
         webTax: Number(order.tax) || 0,
-        // ✅ NEW: Auto-detect tax from web order
-        taxEnabled: (Number(order.tax) || 0) > 0,
+        ..._taxSetup(orderType, order.payment_method),
         discAmount: Number(order.discount) || 0, discType: 'flat',
         discReason: (Number(order.discount) || 0) > 0 ? 'Applied on web/kitchen order' : '',
-        taxPercent: (Number(order.tax) || 0) > 0 ? 16 : 0, 
         customerName: order.customer_name || '', customerPhone: order.phone || '',
         scEnabled: orderType === 'Dine-In', scPct: 7, sentToKitchen: true, staff: 'Web'
       };
@@ -4454,6 +4512,7 @@ scEnabled = type==='Dine-In' ? (currentOrder.scEnabled !== undefined ? currentOr
   
   document.getElementById('tax-toggle-btn').classList.toggle('on', taxEnabled);
   document.getElementById('tax-pct').value = taxPercent;
+  syncTaxTypeUI(currentOrder.taxType || 'cash');
   
   // ✅ NEW: Visually grey out the tax box if it's 0
   const taxInput = document.getElementById('tax-pct');
@@ -4530,34 +4589,48 @@ function toggleTax() {
   renderOrderTotals();
   saveTableOrder();
 }
-function setTaxType(type) {
-    // 1. Update UI buttons
-    document.querySelectorAll('.tax-type-btn').forEach(b => {
-        b.classList.remove('active');
-        b.style.background = 'var(--surface3)';
-        b.style.color = 'var(--text2)';
-    });
-    const activeBtn = document.getElementById('tax-type-' + type);
-    if (activeBtn) {
-        activeBtn.classList.add('active');
-        activeBtn.style.background = 'rgba(39,174,96,0.2)';
-        activeBtn.style.color = 'var(--green)';
-    }
-
-    // 2. Set the tax percentage based on the type
-    let newPct = 16; // Default Cash tax
-    if (type === 'card') newPct = 8;   // Change to your Card tax rate
-    if (type === 'online') newPct = 8; // Change to your Online tax rate
-    
-    document.getElementById('tax-pct').value = newPct;
-    taxPercent = newPct;
-    
-    // 3. Make sure tax is enabled and recalculate
-    if (!taxEnabled) { toggleTax(); } 
-    
-    renderOrderTotals();
-    saveTableOrder();
-    showToast('Tax type set to ' + type.toUpperCase() + ' (' + newPct + '%)');
+function syncTaxTypeUI(type) {
+  document.querySelectorAll('.tax-type-btn').forEach(b => {
+    const on = b.id === 'tax-type-' + type;
+    b.classList.toggle('active', on);
+    b.style.background = on ? 'rgba(39,174,96,0.2)' : 'var(--surface3)';
+    b.style.color = on ? 'var(--green)' : 'var(--text2)';
+  });
+}
+async function _okTaxChange(newPct) {
+  const cur = taxEnabled ? (parseFloat(document.getElementById('tax-pct').value) || 0) : 0;
+  if (cur === newPct) return true;
+  const pin = await askText('Tax changes from ' + cur + '% to ' + newPct + '%.\nEnter Admin PIN:');
+  if (pin === '7530' || pin === '2314') return true;
+  showToast('Tax not changed', 'error');
+  return false;
+}
+function applyTaxSetup(s) {
+  taxEnabled = s.taxEnabled; taxPercent = s.taxPercent;
+  document.getElementById('tax-pct').value = s.taxPercent;
+  document.getElementById('tax-pct').style.opacity = s.taxEnabled ? '1' : '0.4';
+  document.getElementById('tax-toggle-btn').classList.toggle('on', s.taxEnabled);
+  syncTaxTypeUI(s.taxType);
+  renderOrderTotals();
+  saveTableOrder();
+  currentOrder.dbPay = { cash:'Cash', card:'Card', online:'Online' }[s.taxType];
+  Object.assign(currentOrder, s);
+  if (currentOrder.id) {   // keep Kitchen Panel (and its RECALL maths) on the same method
+    const t = getOrderTotal(currentOrder.items, currentOrder.type, scEnabled, getSCPct(), parseFloat(document.getElementById('disc-amount').value) || 0, discType, 0);
+    currentOrder.webTax = t.tax;
+    if (tableOrders[currentOrder.table]) tableOrders[currentOrder.table].webTax = t.tax;
+    sbWrite('kitchen_orders', 'update',
+      { payment_method: { cash:'Cash', card:'Card', online:'Online' }[s.taxType], tax: t.tax, subtotal: t.grand - t.tax, discount: t.disc },
+      { eq: [['id', currentOrder.id]] });
+  }
+}
+async function setTaxType(type) {
+  const table = currentOrder.table;
+  const s = _taxSetup(currentOrder.type, type);
+  if (currentOrder.fromWeb && !(await _okTaxChange(s.taxPercent))) return;
+  if (currentOrder.table !== table) return;
+  applyTaxSetup(s);
+  showToast('Tax type set to ' + type.toUpperCase() + ' (' + s.taxPercent + '%)');
 }
 function syncSCUI() {
   document.getElementById('sc-toggle-btn').classList.toggle('on', scEnabled);
@@ -5448,10 +5521,8 @@ function getOrderTotal(items, type, _scEnabled, _scPct, _discAmount, _discType, 
     }
   }
 
-  // If the web app already sent a tax amount, use that (for web orders). Otherwise calculate it.
-  let tax = (items === currentOrder.items && currentOrder.fromWeb && currentOrder.webTax && taxEnabled) 
-    ? Number(currentOrder.webTax) 
-    : Math.round(taxableForTax * taxRate);
+  // Always calculate from the current items, so add-ons are taxed too
+  let tax = Math.round(taxableForTax * taxRate);
 
   // 4. Calculate Service Charge (7% applied AFTER tax and discount)
   const usesSC = (_scEnabled !== undefined ? _scEnabled : scEnabled) && type === 'Dine-In';
@@ -6451,17 +6522,28 @@ function openPayModal() {
   document.getElementById('change-due').textContent = 'Rs 0';
   document.getElementById('split-cash').value = '';
   document.getElementById('split-card').value = '';
-  payMethod = 'cash';
+  payMethod = { card:'card', online:'bank' }[currentOrder.taxType] || 'cash';
   ['cash','card','bank','jazzcash','foodpanda','split','staff'].forEach(m => {
-    document.getElementById('pm-'+m).classList.toggle('selected', m === 'cash');
+    document.getElementById('pm-'+m).classList.toggle('selected', m === payMethod);
   });
-  document.getElementById('cash-pay-section').style.display = 'block'; // Default to showing cash input
+  document.getElementById('cash-pay-section').style.display = payMethod === 'cash' ? 'block' : 'none';
   document.getElementById('split-pay-section').style.display = 'none';
   document.getElementById('pay-modal').classList.add('open');
 }
 
-function selectPayMethod(m) {
+async function selectPayMethod(m) {
   if (m === 'split') { closeModal('pay-modal'); openSplitModal(); setSplitMode('amount'); return; }
+  if (['cash','card','bank','jazzcash'].includes(m) && (taxEnabled || currentOrder.fromWeb)) {
+    const table = currentOrder.table;
+    const s = _taxSetup(currentOrder.type, m);
+    if (!(await _okTaxChange(s.taxPercent))) return;
+    if (currentOrder.table !== table) return;
+    applyTaxSetup(s);
+    const dineIn = currentOrder.type === 'Dine-In';
+    const t = getOrderTotal(currentOrder.items, currentOrder.type, dineIn && scEnabled, dineIn ? getSCPct() : 0,
+      parseFloat(document.getElementById('disc-amount').value) || 0, discType, getDelCharge());
+    document.getElementById('pay-grand-total').textContent = 'Rs ' + t.grand;
+  }
   payMethod = m; const _sb = document.getElementById('pm-staff'); if (_sb) _sb.classList.toggle('selected', m === 'staff');
   ['cash','card','bank','jazzcash','foodpanda','split'].forEach(id => {
     document.getElementById('pm-'+id).classList.toggle('selected', id === m);
@@ -6548,11 +6630,6 @@ async function completePayment() {
     const discAmt  = parseFloat(document.getElementById('disc-amount').value) || 0;
     const delCharge = getDelCharge();
     let { sc, grand, disc, tax } = getOrderTotal(currentOrder.items, currentOrder.type, scOn, pct, discAmt, discType, delCharge, payMethod);
-    if (currentOrder.fromWeb && currentOrder.type === 'Dine-In') {
-      const food = currentOrder.items.reduce((s,i) => s + i.price * i.qty, 0);
-      sc = grand - food - delCharge - (tax || 0) + (disc || 0);
-      if (sc < 0) sc = 0;
-    }
  
     if (!currentOrder.id && !currentOrder.sentToKitchen) await sendToKitchen();
     const riderTag = (currentOrder.type === 'Delivery' && currentOrder.rider) ? ` [Rider: ${currentOrder.rider}]` : '';
