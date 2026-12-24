@@ -283,12 +283,12 @@ async function handleCall(raw){
   beep();
 }
 
-/* Rebuild today’s stats from the database when the page opens (needs a created_at column) */
+/* Rebuild today’s stats from the database when the page opens (uses the received_at column) */
 async function backfill(){
   try {
-    const { data, error } = await sb.from('incoming_calls').select('*').order('created_at', { ascending: false }).limit(100);
+    const { data, error } = await sb.from('incoming_calls').select('*').order('received_at', { ascending: false }).limit(100);
     if (error || !data || !data.length) return;
-    const rows = data.filter(r => r.created_at && r.phone && !(isNumber(r.phone) && OWN_NUMBERS.includes(normalizePhone(r.phone))));
+    const rows = data.filter(r => r.received_at && r.phone && !(isNumber(r.phone) && OWN_NUMBERS.includes(normalizePhone(r.phone))));
     const nums = [...new Set(rows.filter(r => isNumber(r.phone)).map(r => normalizePhone(r.phone)))];
     const names = [...new Set(rows.filter(r => !isNumber(r.phone)).map(r => r.phone))];
     const [a, b] = await Promise.all([
@@ -300,7 +300,7 @@ async function backfill(){
     calls = rows.map(r => {
       const num = isNumber(r.phone), key = num ? normalizePhone(r.phone) : r.phone;
       const nm = num ? byPhone[key] : byName[key];
-      return { ts: new Date(r.created_at).getTime(), raw: r.phone, label: labelFor(r.phone), name: nm || null, known: !!nm };
+      return { ts: new Date(r.received_at).getTime(), raw: r.phone, label: labelFor(r.phone), name: nm || null, known: !!nm };
     });
     calls = calls.filter((c, i) => !(i < calls.length - 1 && calls[i + 1].raw === c.raw && c.ts - calls[i + 1].ts < 60000));   // collapse repeats
     store.set('ox_calls', calls); renderStats();
