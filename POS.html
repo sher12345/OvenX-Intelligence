@@ -2793,6 +2793,14 @@ function expandSaleItem(item, ctx) {
     });
 
     const addNamed = (name, count) => {
+      // "Small Pizza (Pan Flavour)" is only a placeholder: the flavour picked on the bill is counted above
+      if (/pizza\s*\([^)]*flavou?r/i.test(name)) {
+        if (flavors.length) return;
+        const size = /small/i.test(name) ? 'S' : /large/i.test(name) ? 'L' : 'M';
+        const def = resolveFlavor('Chicken Tikka', size, ctx);   // used only when no flavour was recorded
+        if (def) res.parts.push({ recipe: def, qty: q * count }); else res.missing.push(name);
+        return;
+      }
       const al = DEAL_INCLUDE_ALIASES[ingKey(name)];
       const r = al ? findRecipeName(al[0], ctx) : findRecipeName(name, ctx);
       if (r) res.parts.push({ recipe: r, qty: q * count * (al ? al[1] : 1) }); else res.missing.push(name);
@@ -15041,6 +15049,37 @@ function enterInventoryOnlyMode(){
   if (typeof loadInvIngredients === 'function') loadInvIngredients();
   showATab('astock');
   setTimeout(() => window.dispatchEvent(new Event('resize')), 300); // re-measures header height
+  addInvCloseDayButton();
+}
+
+function addInvCloseDayButton(){
+  if (document.getElementById('inv-closeday-btn')) return;
+  const b = document.createElement('button');
+  b.id = 'inv-closeday-btn';
+  b.type = 'button';
+  b.textContent = '🔒 Admin: Close Shift & Start New Day';
+  b.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:9000;padding:14px 18px;border:0;border-radius:12px;background:#c0392b;color:#fff;font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.5);';
+  b.onclick = adminCloseFromInventory;
+  document.body.appendChild(b);
+}
+
+// Uses the normal Close All Shifts flow, which asks for the Admin PIN before closing anything
+async function adminCloseFromInventory(){
+  const btn = document.getElementById('inv-closeday-btn');
+  const oldRole = currentStaffRole, oldSaved = window._shiftReportSaved;
+  btn.disabled = true;
+  try {
+    await resolveOpenBizDay();
+    document.getElementById('closing-date-from').value = bizDayFrom();
+    document.getElementById('closing-date-to').value = bizDayTo();
+    currentStaffRole = 'Admin';
+    window._shiftReportSaved = true; // inventory user has no cashier shift to report
+    await closeAllShifts();
+  } finally {
+    currentStaffRole = oldRole;
+    window._shiftReportSaved = oldSaved;
+    btn.disabled = false;
+  }
 }
 </script>
 <style id="buy-list-css">
@@ -16716,5 +16755,94 @@ window.stkRepRecalcPOS = async function (cid) {
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'visible' && document.getElementById('astock-body')) { await pull(); refreshDom(); }
   });
+})();
+</script>
+<style id="ox-mobile-css">
+html,body{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%}
+.ox-nav,.ox-toggle,.ox-sub{display:none}
+@media (max-width:1280px){
+  #analytics-panel{overscroll-behavior:contain;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+  #analytics-panel .anav-btn{display:none !important}
+  #analytics-panel .ox-nav,#analytics-panel .ox-sub{display:block;min-height:48px;padding:0 12px;border-radius:12px;background:#242830;color:#fff;border:1px solid #3a4050;font:800 16px 'Outfit',sans-serif}
+  #analytics-panel .ox-nav{flex:1;min-width:0}
+  #analytics-panel .ox-toggle{display:block;min-height:48px;padding:0 14px;border:0;border-radius:12px;background:#2980b9;color:#fff;font-weight:800}
+  #analytics-panel .ox-head{display:flex !important;flex-wrap:wrap;gap:8px;padding:8px !important}
+  body:not(.inv-only) #analytics-panel .ox-head > div{display:none !important}
+  body:not(.inv-only) #analytics-panel .ox-head.open > div{display:grid !important;grid-template-columns:1fr 1fr 1fr;width:100%;margin:0 !important;gap:8px}
+  #analytics-panel .ox-head.open input{grid-column:1/-1;width:100%}
+  #analytics-panel .ox-head span{display:none}
+  body.inv-only #analytics-panel .ox-head{display:none !important}
+  #analytics-panel input,#analytics-panel select{min-height:46px;font-size:16px !important;max-width:100%;box-sizing:border-box}
+  #analytics-panel button{min-height:44px}
+  #astock-body .ox-subbar > button[onclick^="stkView"]{display:none !important}
+  #astock-body .ox-sub{flex:1}
+}
+@media (max-width:760px){
+  #aoverview,#aitems,#ahistory,#ainventory,#aconsumption,#astock{padding:8px !important}
+  #analytics-panel [style*="grid-template-columns"]:not(#a-stat-grid):not([style*="auto-"]){grid-template-columns:minmax(0,1fr) !important}
+  #a-stat-grid{grid-template-columns:1fr 1fr !important;gap:8px !important}
+  #analytics-panel table.ox-card,#analytics-panel table.ox-card tbody{display:block;width:100%;min-width:0 !important}
+  #analytics-panel table.ox-card thead,#analytics-panel table.ox-card tr.ox-hr{display:none}
+  #analytics-panel table.ox-card tr{display:block;background:#1c1f27;border:1px solid #2e3340;border-radius:12px;margin-bottom:10px;padding:6px 12px}
+  #analytics-panel table.ox-card tr > td{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;position:static !important;width:auto !important;background:none;border:0;padding:6px 0 !important;font-size:14px !important;text-align:right;white-space:normal !important;overflow-wrap:anywhere}
+  #analytics-panel table.ox-card td[data-label]::before{content:attr(data-label);color:#9aa0b0;font-weight:700;font-size:12px;text-align:left}
+}
+</style>
+<script id="ox-mobile-js">
+(function(){
+  const vp = document.querySelector('meta[name="viewport"]');
+  if (vp) vp.content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
+  ['gesturestart','gesturechange'].forEach(e => document.addEventListener(e, ev => ev.preventDefault(), {passive:false}));
+  const panel = document.getElementById('analytics-panel');
+  const first = panel && panel.querySelector('.anav-btn');
+  if (!first) return;
+  const head = first.parentElement;
+  head.classList.add('ox-head');
+
+  function dropdown(cls, buttons){
+    const s = document.createElement('select');
+    s.className = cls;
+    buttons.forEach((b,i) => s.add(new Option(b.textContent.trim(), i)));
+    s.onchange = () => buttons[s.value].click();
+    return s;
+  }
+  const tabs = [...head.querySelectorAll('.anav-btn')];
+  const nav = dropdown('ox-nav', tabs);
+  const more = document.createElement('button');
+  more.type = 'button'; more.className = 'ox-toggle'; more.textContent = '📅 Dates';
+  more.onclick = () => head.classList.toggle('open');
+  head.prepend(nav, more);
+
+  function enhance(){
+    const active = tabs.findIndex(b => b.classList.contains('active'));
+    if (active >= 0) nav.value = active;
+
+    const bar = document.querySelector('#astock-body > div:first-child');
+    const subs = bar ? [...bar.querySelectorAll(':scope > button[onclick^="stkView"]')] : [];
+    if (subs.length && !bar.querySelector('.ox-sub')) {
+      const s = dropdown('ox-sub', subs);
+      s.value = Math.max(0, subs.findIndex(b => b.getAttribute('onclick').includes("'" + _stk.view + "'")));
+      bar.classList.add('ox-subbar');
+      bar.prepend(s);
+    }
+
+    panel.querySelectorAll('table').forEach(t => {
+      const hr = [...t.rows].find(r => r.querySelector('th'));
+      if (!hr) return;
+      if (!t.classList.contains('ox-card')) t.classList.add('ox-card');
+      if (!hr.classList.contains('ox-hr')) hr.classList.add('ox-hr');
+      const names = [...hr.cells].map(c => c.textContent.trim());
+      [...t.rows].forEach(r => [...r.cells].forEach((c,i) => {
+        if (c.tagName === 'TD' && c.colSpan === 1 && names[i]) c.dataset.label = names[i];
+      }));
+    });
+  }
+  let queued = false;
+  new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; enhance(); });
+  }).observe(panel, {childList:true, subtree:true, attributes:true, attributeFilter:['class']});
+  enhance();
 })();
 </script>
