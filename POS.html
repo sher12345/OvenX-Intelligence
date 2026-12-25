@@ -11668,7 +11668,7 @@ function stkGrnAddRow() {
 }
 function stkGrnPick(sel) {
   const c = sel.options[sel.selectedIndex].dataset.cost;
-  const inp = sel.parentNode.querySelector('.stk-gc');
+  const inp = sel.closest('#stk-g-rows > div').querySelector('.stk-gc');
   if (c && !inp.value) inp.value = c;
   stkGrnTotal();
 }
@@ -13879,43 +13879,263 @@ window.stkRender = function () {
   if (v === 'close') window.stkCloseLoadPOS();
 };
 
+/* ── Detailed Loss / POS excess view (same layout as the Night Count difference sheets) ── */
+const DF_SECTIONS = ['Sauces', 'Buns & Breads', 'Beverages', 'Toppings', 'Other Items'];
+const DF_KIND = {
+  loss: { title: 'Loss items', note: 'Red + : more left the shelf than POS sold (waste / leak)', color: '#c0392b', file: 'PositiveDiff', sheet: 'Positive Diff', head: 'POSITIVE DIFFERENCE (Red +) — Waste / Leak', dark: 'FF8B0000', mid: 'FFC00000', font: 'FFCC0000' },
+  excess: { title: 'POS excess items', note: 'Blue − : POS sold more than stock moved', color: '#2980b9', file: 'NegativeDiff', sheet: 'Negative Diff', head: 'NEGATIVE DIFFERENCE (Blue −) — Sold more than stock moved', dark: 'FF1F4E79', mid: 'FF1F4E79', font: 'FF0000CC' }
+};
+const DF_COLS = ['Ingredient', 'Unit', 'Available', 'POS used', 'Physical', 'Kitchen used', 'Difference', 'Diff cost'];
+
+function dfSection(i) {
+  const name = String(i.itemname || '').toLowerCase();
+  const ing = (_stk.ingAll || []).find(x => String(x.id) === String(i.ingredient_id));
+  const cat = String((ing && ing.category) || '').toLowerCase();
+  if (/topping|alfredo/.test(name)) return 'Toppings';
+  if (/sauce/.test(name)) return 'Sauces';
+  if (/\bbuns?\b|bread/.test(name)) return 'Buns & Breads';
+  if (/\b(coke|sprite|water|pepsi|fanta|7\s?up|dew|juice)\b/.test(name)) return 'Beverages';
+  return { sauce: 'Sauces', bread: 'Buns & Breads', beverages: 'Beverages' }[cat] || 'Other Items';
+}
+
+// which saved count the detail tables show (latest unless another day is picked)
+const dfClosing = () => _stk.closing.find(c => c.id === _stk.diffId) || _stk.closing[0];
+
+function dfData(c) {
+  const out = { loss: [], excess: [], excluded: [] };
+  _stk.closingItems.filter(i => c && i.closing_id === c.id && i.counted).forEach(i => {
+    const k = calcRow(i);
+    if (Math.abs(k.d) < 0.0005) return;
+    const r = { name: i.itemname, unit: i.unit, av: k.av, pos: N(i.posconsumed), phys: N(i.physical), kit: k.k, d: k.d, cost: k.x, noCost: !N(i.costperunit), section: dfSection(i) };
+    (isEx(i) ? out.excluded : k.d > 0 ? out.loss : out.excess).push(r);
+  });
+  [out.loss, out.excess, out.excluded].forEach(a => a.sort((x, y) => String(x.name).localeCompare(String(y.name))));
+  return out;
+}
+const dfSum = a => a.reduce((s, r) => s + r.cost, 0);
+
+function dfTable(kind, rows) {
+  const K = DF_KIND[kind];
+  if (!rows.length) return '<div class="empty">No items in this count.</div>';
+  let body = '';
+  DF_SECTIONS.forEach(sec => {
+    const part = rows.filter(r => r.section === sec);
+    if (!part.length) return;
+    body += `<tr class="sec"><td>${E(sec)} <span class="dim">(${part.length})</span></td><td class="wide" colspan="5"></td><td></td><td class="r">${R(dfSum(part))}</td></tr>`;
+    body += part.map(r => `<tr><td style="font-weight:600;">${E(r.name)}<div class="narrow dim">POS ${F(r.pos, 3)} · Kitchen ${F(r.kit, 3)} ${E(r.unit)}</div></td><td class="dim wide">${E(r.unit)}</td>
+      <td class="r wide">${F(r.av, 3)}</td><td class="r wide">${F(r.pos, 3)}</td><td class="r wide">${F(r.phys, 3)}</td><td class="r wide">${F(r.kit, 3)}</td>
+      <td class="r" style="font-weight:800;color:${K.color};">${r.d > 0 ? '+' : ''}${F(r.d, 3)}</td>
+      <td class="r" style="font-weight:800;">${r.noCost ? '<span style="color:#e67e22;font-size:11px;">no cost set</span>' : R(r.cost)}</td></tr>`).join('');
+  });
+  return `<div class="scroll"><table><tr>${DF_COLS.map((h, n) => `<th class="${n > 1 ? 'r' : ''}${n > 0 && n < 6 ? ' wide' : ''}">${h}</th>`).join('')}</tr>${body}
+    <tr class="tot"><td>Grand total</td><td class="wide" colspan="5"></td><td></td><td class="r" style="color:${K.color};">${R(dfSum(rows))}</td></tr></table></div>`;
+}
+
+function dfPanel(kind, c, d) {
+  if (!c) return '<div class="empty">No night count saved yet.</div>';
+  const K = DF_KIND[kind];
+  return `<div class="sub"><span>${K.note}</span>
+      <label>Business day <select onchange="_stk.diffId=this.value;stkRender()" style="background:#242830;color:#f0f0f0;border:1px solid rgba(255,255,255,0.1);border-radius:8px;padding:6px 10px;margin-left:4px;">
+        ${_stk.closing.map(x => `<option value="${E(x.id)}" ${x.id === c.id ? 'selected' : ''}>${E(x.bizday)}</option>`).join('')}</select></label>
+      ${d[kind].length ? `<button onclick="stkDiffExport('${kind}')" style="${_stkBtn('#242830', '#cfd3dd')}">📊 Export Excel</button>` : ''}</div>
+    ${dfTable(kind, d[kind])}
+    ${kind === 'loss' && d.excluded.length ? `<div class="sub"><span>Not counted (excluded): ${d.excluded.map(r => E(r.name) + ' ' + (r.d > 0 ? '+' : '') + F(r.d, 3) + ' ' + E(r.unit)).join(', ')}</span></div>` : ''}`;
+}
+
+window.stkDiffExport = async function (kind) {
+  if (needExcel()) return;
+  const c = dfClosing(); if (!c) return;
+  const K = DF_KIND[kind], rows = dfData(c)[kind];
+  const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet(K.sheet);
+  ws.columns = [28, 8, 12, 11, 11, 13, 12, 11].map(width => ({ width }));
+  const solid = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+  const font = (size, bold, argb) => ({ name: 'Arial', size, bold, color: { argb: argb || 'FF000000' } });
+  const band = (text, f, fill) => { const r = ws.addRow([text]); ws.mergeCells(r.number, 1, r.number, 8); r.getCell(1).font = f; if (fill) r.getCell(1).fill = solid(fill); };
+  band('OVEN X  ' + String(activeBranch).toUpperCase() + '  ·  NIGHT COUNT', font(14, true));
+  band('Business day: ' + c.bizday + '  |  Closed by: ' + (c.closedby || '—'), font(10, false));
+  band(K.head + '  |  Sorted Alphabetically by Section', font(11, true, K.font));
+  ws.addRow([]);
+  const totals = [];
+  DF_SECTIONS.filter(s => rows.some(r => r.section === s)).forEach((sec, n) => {
+    band((n + 1) + '. ' + sec.toUpperCase(), font(11, true, 'FFFFFFFF'), K.dark);
+    const h = ws.addRow(DF_COLS.map(x => x.toUpperCase()));
+    h.eachCell(x => { x.font = font(10, true, 'FFFFFFFF'); x.fill = solid(K.mid); x.alignment = { horizontal: 'center' }; });
+    const first = ws.rowCount + 1;
+    rows.filter(r => r.section === sec).forEach(r => {
+      const x = ws.addRow([r.name, r.unit, r.av, r.pos, r.phys, r.kit, r.d, Math.round(r.cost)]);
+      x.eachCell((cell, col) => {
+        cell.font = font(10, col > 6, col > 6 ? K.font : null);
+        cell.alignment = { horizontal: col === 1 ? 'left' : 'center' };
+        if (col > 2) cell.numFmt = '#,##0.##';
+      });
+    });
+    const t = ws.addRow(['Section Total']);
+    t.getCell(8).value = { formula: 'SUM(H' + first + ':H' + (t.number - 1) + ')', result: rows.filter(r => r.section === sec).reduce((s, r) => s + Math.round(r.cost), 0) };
+    for (let col = 1; col <= 8; col++) { const x = t.getCell(col); x.fill = solid('FFFFF2CC'); x.font = font(10, true, col === 8 ? K.font : null); x.numFmt = '#,##0.##'; }
+    totals.push('H' + t.number);
+  });
+  const g = ws.addRow(['GRAND TOTAL']);
+  ws.mergeCells(g.number, 1, g.number, 7);
+  g.getCell(8).value = { formula: totals.join('+') || '0', result: rows.reduce((s, r) => s + Math.round(r.cost), 0) };
+  g.getCell(8).numFmt = '#,##0.##';
+  [1, 8].forEach(col => { g.getCell(col).fill = solid(K.dark); g.getCell(col).font = font(11, true, 'FFFFFFFF'); });
+  ws.pageSetup = { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  await dl(wb, 'OVENX_' + activeBranch + '_' + K.file + '_' + c.bizday + '.xlsx');
+};
+
+/* ── Dashboard layout ── */
+document.head.insertAdjacentHTML('beforeend', `<style id="ox-dash-css">
+#stk-dash{font-variant-numeric:tabular-nums}
+#stk-dash .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+#stk-dash .kpi{background:#1c1f27;border:1px solid rgba(255,255,255,.07);border-radius:10px;padding:12px 14px;text-align:left;color:#f0f0f0;font-family:inherit;cursor:pointer}
+#stk-dash .kpi.on{border-color:var(--c);box-shadow:inset 0 -3px 0 var(--c)}
+#stk-dash .kpi small{display:block;font-size:11px;color:#9aa0b0;font-weight:600}
+#stk-dash .kpi b{display:block;font-size:22px;margin:2px 0;color:var(--c)}
+#stk-dash .panel{background:#1c1f27;border:1px solid rgba(255,255,255,.07);border-radius:12px;overflow:hidden}
+#stk-dash .bar{display:flex;gap:4px;flex-wrap:wrap;align-items:center;padding:0 12px;border-bottom:1px solid rgba(255,255,255,.08)}
+#stk-dash .tab{background:none;border:0;border-bottom:3px solid transparent;color:#9aa0b0;font:700 13px inherit;font-family:inherit;padding:13px 12px 10px;cursor:pointer}
+#stk-dash .tab.on{color:#fff;border-bottom-color:#c0392b}
+#stk-dash .sub{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:10px 16px;font-size:12px;color:#9aa0b0}
+#stk-dash .sub>:first-child{margin-right:auto}
+#stk-dash .scroll{overflow-x:auto}
+#stk-dash table{width:100%;border-collapse:collapse}
+#stk-dash th{padding:8px 16px;font-size:11px;font-weight:700;color:#7d859a;text-align:left;background:#242830;white-space:nowrap}
+#stk-dash td{padding:9px 16px;font-size:13px;border-bottom:1px solid rgba(255,255,255,.05);white-space:nowrap}
+#stk-dash .r{text-align:right}
+#stk-dash .dim{color:#9aa0b0}
+#stk-dash tr.sec td{background:rgba(255,255,255,.03);font-size:12px;font-weight:800;color:#cfd3dd}
+#stk-dash tr.tot td{font-size:14px;font-weight:800;background:#242830}
+#stk-dash .empty{padding:22px 16px;color:#9aa0b0;font-size:13px}
+#stk-dash summary{cursor:pointer;padding:12px 16px;font-size:12px;font-weight:700;color:#9aa0b0}
+#stk-dash .narrow{display:none;margin-top:4px;font-size:11px}
+#astock-body #stk-dash table{min-width:0}
+#astock-body #stk-dash table tr>:first-child{position:static;background:none}
+#astock-body #stk-dash th:first-child{background:#242830}
+@media(max-width:600px){#stk-dash .wide{display:none}#stk-dash .narrow{display:block}#stk-dash td,#stk-dash th{padding:8px 10px;white-space:normal}#stk-dash .tab{padding:12px 6px 9px}#stk-dash .bar{padding:0 6px}}
+</style>`);
+
+/* ── LIVE stock watch: what to bring now ── */
+const LV = { branch: '', ing: null, use: {}, at: 0, useAt: 0, err: false, seen: null, fresh: {}, open: false, busy: false };
+const lvRound = (x, u) => { u = String(u || '').toLowerCase(); return x <= 0 ? 0 : u === 'g' || u === 'ml' ? Math.ceil(x / 100) * 100 : u === 'kg' || u === 'l' ? Math.ceil(x * 2) / 2 : Math.ceil(x); };
+function lvSupplier(i) {
+  if ((i.supplier || '').trim()) return i.supplier.trim();
+  const it = _stk.grnItems.find(x => String(x.ingredient_id) === String(i.id));
+  const g = it && _stk.grn.find(x => x.id === it.grn_id);
+  return (it && (it.itemsupplier || '').trim()) || (g && g.supplier) || 'Source not set';
+}
+function lvRows() {
+  const rows = [];
+  (LV.ing || _stk.ing).forEach(i => {
+    const cur = N(i.currentstock), min = N(i.minlevel), u = LV.use[String(i.id)] || { avg: 0, today: 0 };
+    const days = u.avg > 0 ? Math.max(0, cur) / u.avg : null;
+    const st = cur <= 0 ? 'Out' : min > 0 && cur <= min ? 'Low' : days !== null && days <= 2 ? 'Ending' : min > 0 && cur <= min * 1.3 ? 'Near' : '';
+    if (!st) return;
+    const bring = lvRound(Math.max(min * 2, u.avg * 2) - Math.max(0, cur), i.unit);
+    rows.push({ id: String(i.id), name: i.name, unit: i.unit, cur, min, st, days, today: u.today, used: u.avg > 0 || u.today > 0, bring, from: lvSupplier(i) });
+  });
+  const rank = { Out: 0, Low: 1, Ending: 2, Near: 3 };
+  return rows.sort((a, b) => rank[a.st] - rank[b.st] || (a.days === null ? 1e9 : a.days) - (b.days === null ? 1e9 : b.days) || a.name.localeCompare(b.name));
+}
+const LV_ST = { Out: ['OUT', '#c0392b'], Low: ['LOW', '#e67e22'], Ending: ['ENDING SOON', '#d4af37'], Near: ['ALMOST LOW', '#2980b9'] };
+function lvTable(rows) {
+  return `<div class="scroll"><table><tr><th>Item</th><th class="wide">Status</th><th class="r">In stock</th><th class="r wide">Minimum</th><th class="wide">Lasts about</th><th class="r">Bring</th><th class="wide">Get from</th></tr>
+    ${rows.map(r => `<tr style="${LV.fresh[r.id] ? 'background:rgba(192,57,43,0.18);' : ''}">
+      <td style="font-weight:700;">${E(r.name)} ${LV.fresh[r.id] ? pill('NEW', '#ff6b6b') : ''}<div class="narrow">${pill(LV_ST[r.st][0], LV_ST[r.st][1])} <span class="dim">${E(r.from)}</span></div></td>
+      <td class="wide">${pill(LV_ST[r.st][0], LV_ST[r.st][1])}</td>
+      <td class="r">${F(r.cur, 2)} ${E(r.unit)}</td>
+      <td class="r dim wide">${r.min > 0 ? F(r.min, 2) : '—'}</td>
+      <td class="wide">${r.cur <= 0 ? '—' : r.days === null ? '<span class="dim">no data</span>' : r.days < 1 ? '<b style="color:#ff6b6b;">under 1 day</b>' : F(r.days, 1) + ' days'}</td>
+      <td class="r" style="font-size:15px;font-weight:800;">${r.bring > 0 ? F(r.bring, 2) + ' ' + E(r.unit) : '<span style="font-size:11px;color:#e67e22;">set a minimum</span>'}</td>
+      <td class="dim wide">${E(r.from)}</td></tr>`).join('')}</table></div>`;
+}
+function lvHTML() {
+  const rows = lvRows(), main = rows.filter(r => r.used), rest = rows.filter(r => !r.used);
+  const time = LV.at ? new Date(LV.at).toLocaleTimeString('en-PK') : '';
+  return `<div class="sub"><span style="${LV.err ? 'color:#e67e22;' : ''}">${LV.err ? '⚠ Could not refresh — check internet. Last update ' + (time || 'never') : time ? '● Live · updated ' + time : 'Loading live stock…'}</span>
+      <button onclick="stkLiveCopy()" style="${_stkBtn('#27ae60')}">📋 Copy for WhatsApp</button></div>
+    ${main.length ? lvTable(main) : `<div class="empty">${LV.useAt ? '✓ Nothing that sells is running low.' : 'Checking sales usage…'}</div>`}
+    ${rest.length ? `<details ${LV.open ? 'open' : ''} ontoggle="stkLiveOpen(this.open)"><summary>Low or out with no sales usage in 7 days (${rest.length}) — check by eye</summary>${lvTable(rest)}</details>` : ''}`;
+}
+const lvShown = () => { const el = document.getElementById('stk-dash'); return el && el.offsetParent !== null ? el : null; };
+function lvPaint() {
+  const l = document.getElementById('stk-live'); if (l) l.innerHTML = lvHTML();
+  const k = document.getElementById('stk-kpi-bring'); if (k) k.textContent = lvRows().filter(r => r.used).length;
+}
+async function lvRefresh() {
+  if (!sb || LV.busy || !lvShown()) return;
+  LV.busy = true;
+  const br = activeBranch;
+  if (LV.branch !== br) Object.assign(LV, { branch: br, ing: null, use: {}, at: 0, useAt: 0, seen: null, fresh: {} });
+  try {
+    const { data, error } = await sb.from('pos_ingredients').select('*').eq('branch', br).order('name');
+    if (error) throw error;
+    if (Date.now() - LV.useAt > 300000) {   // usage history: every 5 minutes is enough
+      const today = todayKey(), from = new Date(new Date(today + 'T00:00:00Z').getTime() - 7 * 86400000).toISOString().slice(0, 10);
+      let all = [];
+      for (;;) {
+        const q = await sb.from('pos_consumption').select('id,ingredient_id,qty,bizday').eq('branch', br).gte('bizday', from).order('id').range(all.length, all.length + 999);
+        if (q.error) throw q.error;
+        if (!q.data.length) break;
+        all = all.concat(q.data);
+      }
+      const days = new Set(all.filter(r => r.bizday < today).map(r => r.bizday)).size, use = {};
+      all.forEach(r => { const u = use[String(r.ingredient_id)] = use[String(r.ingredient_id)] || { past: 0, today: 0, avg: 0 }; if (r.bizday < today) u.past += N(r.qty); else u.today += N(r.qty); });
+      Object.values(use).forEach(u => { u.avg = days ? u.past / days : u.today; });
+      LV.use = use; LV.useAt = Date.now();
+    }
+    if (br !== activeBranch) return;
+    LV.ing = data.filter(i => i.is_active !== false); LV.at = Date.now(); LV.err = false;
+    // highlight items that have just turned low / out
+    const now = lvRows().filter(r => r.used && r.st !== 'Near'), keys = new Set(now.map(r => r.id + r.st));
+    Object.keys(LV.fresh).forEach(k => { if (Date.now() - LV.fresh[k] > 300000) delete LV.fresh[k]; });
+    if (LV.seen) {
+      const added = now.filter(r => !LV.seen.has(r.id + r.st));
+      added.forEach(r => { LV.fresh[r.id] = Date.now(); });
+      if (added.length) showToast('⚠ Running low: ' + added.map(r => r.name).join(', '), 'error');
+    }
+    LV.seen = keys;
+  } catch (e) { LV.err = true; console.error('Live stock refresh failed', e); }
+  finally { LV.busy = false; lvPaint(); }
+}
+setInterval(lvRefresh, 30000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') lvRefresh(); });
+window.stkLiveOpen = o => { LV.open = o; };
+window.stkLiveCopy = async function () {
+  const rows = lvRows().filter(r => r.used);
+  if (!rows.length) { showToast('Nothing to bring right now', 'success'); return; }
+  const by = {};
+  rows.forEach(r => { (by[r.from] = by[r.from] || []).push('• ' + r.name + ': ' + (r.bring > 0 ? F(r.bring, 2) + ' ' + r.unit : 'check') + ' (' + LV_ST[r.st][0].toLowerCase() + ')'); });
+  const text = 'OVEN X ' + String(activeBranch).toUpperCase() + ' — needed now\n\n' + Object.keys(by).sort().map(k => '*' + k + '*\n' + by[k].join('\n')).join('\n\n');
+  try { await navigator.clipboard.writeText(text); showToast('List copied ✅', 'success'); } catch (e) { prompt('Copy this list:', text); }
+};
+
 /* ═════════════ 1) DASHBOARD ═════════════ */
 function dashHTML() {
-  const act = _stk.ing, st = i => _stkStatus(i)[0];
-  const low = act.filter(i => st(i) === 'Low'), out = act.filter(i => st(i) === 'Out');
-  const appr = act.filter(i => { const m = N(i.minlevel); return m > 0 && st(i) === 'OK' && N(i.currentstock) <= m * 1.3; });
+  const act = _stk.ing;
+  const out = act.filter(i => _stkStatus(i)[0] === 'Out').length, low = act.filter(i => _stkStatus(i)[0] === 'Low').length;
   const val = act.reduce((s, i) => s + Math.max(0, N(i.currentstock)) * N(i.costperunit), 0);
-  const today = _clockDay();
-  const gt = _stk.grn.filter(g => g.bizday === today);
+  const gt = _stk.grn.filter(g => g.bizday === _clockDay());
   const grnTot = gt.reduce((s, g) => s + N(g.grandtotal), 0);
-  const lastC = _stk.closing[0];
-  const lastItems = lastC ? _stk.closingItems.filter(i => i.closing_id === lastC.id && i.counted) : [];
-  const varItems = lastItems.filter(i => Math.abs(N(i.variance)) > 0.0005)
-    .sort((a, b) => Math.abs(N(b.variancecost)) - Math.abs(N(a.variancecost)));
-  const diffCost = lastItems.reduce((s, i) => s + (isEx(i) ? 0 : Math.max(0, -N(i.variance) * N(i.costperunit))), 0);
-  const row = (name, right, sub, c) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 10px;border-left:3px solid ${c};background:#242830;border-radius:8px;margin-bottom:6px;">
-    <div><div style="font-weight:700;font-size:13px;">${E(name)}</div><div style="font-size:11px;color:#9aa0b0;">${sub}</div></div><div style="text-align:right;font-size:12px;font-weight:700;">${right}</div></div>`;
-  const more = (arr, n) => arr.length > n ? `<div style="font-size:11px;color:#555d70;">+${arr.length - n} more</div>` : '';
-  const lowL = [...out, ...low];
-  const head = t => `<div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:#9aa0b0;margin:0 0 8px;">${t}</div>`;
-  const box = id => `<div style="${_stkCard}"><div style="position:relative;height:220px;"><canvas id="${id}"></canvas></div></div>`;
-  return `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-      ${stat('Ingredients', act.length, '#8e44ad')}${stat('Low stock', low.length, '#e67e22')}${stat('Stock out', out.length, '#c0392b')}${stat('Inventory value', R(val), '#27ae60')}
+  const c = dfClosing(), d = dfData(c), tab = _stk.dashTab || 'live';
+  const day = c ? E(c.bizday) : 'no count yet';
+  const kpi = (key, label, value, note, color) => `<button class="kpi ${tab === key ? 'on' : ''}" style="--c:${color}" onclick="stkDashTab('${key}')"><small>${label}</small><b>${value}</b><small>${note}</small></button>`;
+  const tabBtn = (key, label) => `<button class="tab ${tab === key ? 'on' : ''}" onclick="stkDashTab('${key}')">${label}</button>`;
+  const box = id => `<div style="position:relative;height:220px;padding:6px;"><canvas id="${id}"></canvas></div>`;
+  const body = tab === 'live' ? `<div id="stk-live">${lvHTML()}</div>`
+    : tab === 'trend' ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;padding:14px;">${box('stk-ch-health')}${box('stk-ch-trend')}${box('stk-ch-cat')}${box('stk-ch-top')}</div>`
+    : dfPanel(tab, c, d);
+  setTimeout(lvRefresh, 0);
+  return `<div id="stk-dash">
+    <div class="kpis">
+      ${kpi('live', 'To bring now', `<span id="stk-kpi-bring">${lvRows().filter(r => r.used).length}</span>`, out + ' out · ' + low + ' low', '#e67e22')}
+      ${kpi('loss', 'Loss', R(dfSum(d.loss)), d.loss.length + ' items · ' + day, '#ff6b6b')}
+      ${kpi('excess', 'POS excess', R(Math.abs(dfSum(d.excess))), d.excess.length + ' items · ' + day, '#5dade2')}
+      ${kpi('trend', 'Stock value', R(val), act.length + ' ingredients · GRN today ' + R(grnTot), '#2ecc71')}
     </div>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-      ${stat('GRN today', R(grnTot) + `<div style="font-size:11px;color:#9aa0b0;font-weight:600;">${gt.length} deliveries</div>`, '#2980b9')}
-      ${stat('Last closing', lastC ? E(lastC.bizday) + `<div style="font-size:11px;color:#9aa0b0;font-weight:600;">by ${E(lastC.closedby || '—')}</div>` : 'None yet', '#d4af37')}
-      ${stat('Kitchen vs POS (last closing)', `<span style="color:${diffCost > 0.5 ? '#c0392b' : '#27ae60'}">${R(diffCost)}</span><div style="font-size:11px;color:#9aa0b0;font-weight:600;">cost of unexplained loss</div>`, '#c0392b')}
-    </div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-bottom:12px;">
-      <div style="${_stkCard}">${head('Low / out of stock')}${lowL.slice(0, 8).map(i => row(i.name, F(i.currentstock, 2) + ' / ' + F(i.minlevel, 2) + ' ' + E(i.unit), st(i) === 'Out' ? 'Out of stock' : 'Short by ' + F(N(i.minlevel) - N(i.currentstock), 2), st(i) === 'Out' ? '#c0392b' : '#e67e22')).join('') || '<div style="color:#27ae60;font-size:12px;">All stocked ✓</div>'}${more(lowL, 8)}</div>
-      <div style="${_stkCard}">${head('Approaching reorder point')}${appr.slice(0, 8).map(i => row(i.name, F(i.currentstock, 2) + ' ' + E(i.unit), 'Min ' + F(i.minlevel, 2), '#2980b9')).join('') || '<div style="font-size:12px;color:#555d70;">Nothing close to its minimum.</div>'}${more(appr, 8)}</div>
-      <div style="${_stkCard}">${head('Unexplained variance — last closing')}${varItems.slice(0, 8).map(i => { const d = -N(i.variance); return row(i.itemname, diffBadge(d) + ' ' + E(i.unit), 'Cost ' + R(d * N(i.costperunit)), d > 0 ? '#c0392b' : '#2980b9'); }).join('') || '<div style="font-size:12px;color:#555d70;">No variance in the latest closing.</div>'}${more(varItems, 8)}</div>
-    </div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;">
-      ${box('stk-ch-health')}${box('stk-ch-trend')}${box('stk-ch-cat')}${box('stk-ch-top')}
-    </div>`;
+    <div class="panel"><div class="bar">${tabBtn('live', 'Live stock')}${tabBtn('loss', 'Loss items')}${tabBtn('excess', 'POS excess')}${tabBtn('trend', 'Charts')}</div>${body}</div>
+  </div>`;
 }
+window.stkDashTab = t => { _stk.dashTab = t; window.stkRender(); };
 
 function dashCharts() {
   if (typeof Chart === 'undefined') return;
@@ -14097,10 +14317,10 @@ window.stkGrnNew = function (editId) {
       <input id="stk-g-date" type="date" value="${g ? E(g.bizday) : _clockDay()}" style="${_stkInp}">
       <input id="stk-g-sup" placeholder="Main supplier" value="${g ? E(g.supplier) : ''}" style="${_stkInp}">
       <input id="stk-g-inv" placeholder="Invoice no (optional)" value="${g ? E(g.invoiceno || '') : ''}" style="${_stkInp}"></div>
-    <div style="display:grid;grid-template-columns:2fr 1.2fr 1fr 1fr 1fr 28px;gap:6px;font-size:10px;font-weight:800;color:#555d70;text-transform:uppercase;margin-bottom:4px;"><div>Ingredient</div><div>Supplier</div><div>Qty</div><div>Cost/unit</div><div>Line total</div><div></div></div>
+    <div class="grn-head" style="display:grid;grid-template-columns:2fr 1.2fr 1fr 1fr 1fr 28px;gap:6px;font-size:10px;font-weight:800;color:#555d70;text-transform:uppercase;margin-bottom:4px;"><div>Ingredient</div><div>Supplier</div><div>Qty</div><div>Cost/unit</div><div>Line total</div><div></div></div>
     <div id="stk-g-rows"></div>
     <button onclick="stkGrnAddRow()" style="${_stkBtn('#242830', '#27ae60')}margin-top:6px;">+ Add line</button>
-    <div style="margin-top:12px;display:flex;align-items:center;gap:8px;">
+    <div class="grn-foot" style="margin-top:12px;display:flex;align-items:center;gap:8px;">
       <div id="stk-g-total" style="font-weight:800;font-size:14px;">Total: Rs 0</div>
       <button onclick="stkCloseModal()" style="${_stkBtn('#242830', '#9aa0b0')}margin-left:auto;">Cancel</button>
       <button onclick="stkGrnSave()" style="${_stkBtn('#27ae60')}">${g ? 'Update GRN' : 'Save GRN'}</button></div></div>`;
@@ -14113,12 +14333,14 @@ window.stkGrnAddRow = function (pre) {
   if (pre && !list.some(i => String(i.id) === String(pre.ingredient_id))) { const x = _stk.ingAll.find(i => String(i.id) === String(pre.ingredient_id)); if (x) list.push(x); }
   const opts = '<option value="">— ingredient —</option>' + list.map(i => `<option value="${E(i.id)}" data-cost="${N(i.costperunit)}">${E(i.name)} (${E(i.unit)})</option>`).join('');
   const d = document.createElement('div');
+  d.className = 'grn-row';
   d.style.cssText = 'display:grid;grid-template-columns:2fr 1.2fr 1fr 1fr 1fr 28px;gap:6px;margin-bottom:6px;';
-  d.innerHTML = `<select class="stk-gs" onchange="stkGrnPick(this)" style="${_stkInp}">${opts}</select>
-    <input class="stk-gsup" placeholder="Supplier" style="${_stkInp}">
-    <input class="stk-gq" type="number" step="any" placeholder="Qty" oninput="stkGrnTotal()" style="${_stkInp}">
-    <input class="stk-gc" type="number" step="any" placeholder="Cost/unit" oninput="stkGrnTotal()" style="${_stkInp}">
-    <input class="stk-gl" type="number" step="any" placeholder="Line total" oninput="stkGrnLine(this)" style="${_stkInp}color:#27ae60;font-weight:800;text-align:right;">
+  const fld = (cls, label, html) => `<div class="gf ${cls}" data-l="${label}">${html}</div>`;
+  d.innerHTML = `${fld('g-ing', 'Ingredient', `<select class="stk-gs" onchange="stkGrnPick(this)" style="${_stkInp}">${opts}</select>`)}
+    ${fld('g-sup', 'Supplier', `<input class="stk-gsup" placeholder="Supplier" style="${_stkInp}">`)}
+    ${fld('g-num', 'Qty', `<input class="stk-gq" type="number" step="any" placeholder="Qty" oninput="stkGrnTotal()" style="${_stkInp}">`)}
+    ${fld('g-num', 'Rate (cost/unit)', `<input class="stk-gc" type="number" step="any" placeholder="Rate" oninput="stkGrnTotal()" style="${_stkInp}">`)}
+    ${fld('g-num', 'Line total', `<input class="stk-gl" type="number" step="any" placeholder="Total" oninput="stkGrnLine(this)" style="${_stkInp}color:#27ae60;font-weight:800;text-align:right;">`)}
     <button onclick="this.parentNode.remove();stkGrnTotal()" style="${_stkBtn('rgba(192,57,43,0.15)', '#c0392b')}padding:0;">✕</button>`;
   if (pre) {
     d.querySelector('.stk-gs').value = pre.ingredient_id; d.querySelector('.stk-gsup').value = pre.itemsupplier || '';
@@ -14595,7 +14817,7 @@ console.log('OvenX inventory upgrade loaded');
 
   // Search each table independently, without changing its data or save logic.
   function addTableSearch(table) {
-    if (!table || table.dataset.oxSearchReady) return;
+    if (!table || table.dataset.oxSearchReady || table.closest('#stk-dash')) return;
     if (!table.querySelector('tbody')) return;
     table.dataset.oxSearchReady = '1';
 
@@ -14617,7 +14839,7 @@ console.log('OvenX inventory upgrade loaded');
   // Also search the GRN/history cards if they are displayed without a table.
   function addHistorySearch() {
     const r = root();
-    if (!r || !r.querySelector('details')) return;
+    if (!r || !r.querySelector('details:not(#stk-dash details)')) return;
     if (r.querySelector('[data-ox-history-search]')) return;
 
     const bar = document.createElement('input');
@@ -14626,7 +14848,7 @@ console.log('OvenX inventory upgrade loaded');
     bar.placeholder = 'Search count history by date, staff or item…';
     bar.dataset.oxHistorySearch = '1';
 
-    const first = r.querySelector('details');
+    const first = r.querySelector('details:not(#stk-dash details)');
     if (first) first.parentNode.insertBefore(bar, first);
 
     bar.addEventListener('input', function () {
@@ -14992,7 +15214,7 @@ function start() {
   window.stkRender = function () {
     render.apply(this, arguments);
     const body = document.getElementById('astock-body');
-    if (body && _stk.view === 'ing' && !_stk.err) body.insertAdjacentHTML('afterbegin',
+    if (body && _stk.view === 'ing' && !_stk.err) body.firstElementChild.insertAdjacentHTML('afterend',
       '<button onclick="stkKeepExcel()" style="' + _stkBtn('#8e44ad') + 'margin-bottom:10px;">🧹 Keep only my Excel items</button>');
   };
 })();
@@ -16548,6 +16770,7 @@ window.stkRepRecalcPOS = async function (cid) {
 
   // ---------- visible status pill ----------
   let status = { ok: null, msg: 'not checked yet' };
+  let okSince = 0;
   function paint() {
     let el = document.getElementById('exsync-pill');
     const panel = document.getElementById('astock');
@@ -16560,7 +16783,8 @@ window.stkRepRecalcPOS = async function (cid) {
       el.onclick = () => selfTest();
       document.body.appendChild(el);
     }
-    el.style.display = show ? 'block' : 'none';
+    if (status.ok !== true) okSince = 0; else if (!okSince) okSince = Date.now();
+    el.style.display = show && !(okSince && Date.now() - okSince > 6000) ? 'block' : 'none';
     el.style.background = status.ok === true ? '#1e5e3a' : status.ok === false ? '#7a1f1f' : '#3a3f4b';
     el.textContent = (status.ok === true ? 'OK - ' : status.ok === false ? 'FAILED - ' : '... ') + 'Exclude sync: ' + status.msg;
   }
@@ -16788,6 +17012,35 @@ html,body{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%}
   #analytics-panel table.ox-card td[data-label]::before{content:attr(data-label);color:#9aa0b0;font-weight:700;font-size:12px;text-align:left}
 }
 </style>
+<style id="ox-grn-mobile">
+/* Recipe editor: ingredient on its own line, qty / unit / packaging / delete below */
+@media (max-width:700px){
+  #a-ing-list .a-ing-row{flex-wrap:wrap}
+  #a-ing-list .a-ing-row .ing-select{flex:1 1 100% !important;min-width:0;width:100%}
+  #a-ing-list .a-ing-row > input[type=number]{flex:1;min-width:0}
+  #a-ing-list .a-ing-row > button{margin-left:auto;min-width:44px}
+}
+/* GRN popup: labelled card per line on phones, Save always in view */
+#stk-g-rows .gf{position:relative;min-width:0}
+#stk-g-rows .gf>input,#stk-g-rows .gf>select,#stk-g-rows .gf>.ox-ing-search{width:100%;box-sizing:border-box}
+body:has(#stk-modal[style*="display: flex"]) #inv-closeday-btn,
+body:has(#stk-modal[style*="display: flex"]) #exsync-pill{display:none !important}
+#stk-modal .grn-foot{position:sticky;bottom:-14px;background:#1c1f27;padding:10px 0 14px;border-top:1px solid #2e3340;z-index:5;flex-wrap:wrap}
+@media (max-width:700px){
+  #stk-modal > div{max-height:92vh !important;max-height:92dvh !important}
+  #analytics-panel #stk-modal .grn-head{display:none !important}
+  #analytics-panel #stk-modal #stk-g-rows{overflow:visible !important}
+  #analytics-panel #stk-modal #stk-g-rows > div.grn-row{grid-template-columns:repeat(3,minmax(0,1fr)) 40px !important;min-width:0 !important;background:#171a21;border:1px solid #2e3340;border-radius:10px;padding:10px;margin-bottom:10px !important}
+  #stk-g-rows .gf::before{content:attr(data-l);display:block;font-size:11px;font-weight:700;color:#9aa0b0;margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #stk-g-rows .g-ing{grid-column:1/4;grid-row:1}
+  #stk-g-rows .grn-row>button{grid-column:4;grid-row:1;align-self:end;height:42px}
+  #stk-g-rows .g-sup{grid-column:1/-1;grid-row:2}
+  #stk-g-rows .g-num{grid-row:3}
+  #stk-g-rows .g-num:last-of-type{grid-column:3/-1}
+  #stk-modal .grn-foot #stk-g-total{width:100%}
+  #stk-modal .grn-foot button{flex:1}
+}
+</style>
 <script id="ox-mobile-js">
 (function(){
   const vp = document.querySelector('meta[name="viewport"]');
@@ -16827,6 +17080,7 @@ html,body{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%}
     }
 
     panel.querySelectorAll('table').forEach(t => {
+      if (t.closest('#stk-dash')) return;
       const hr = [...t.rows].find(r => r.querySelector('th'));
       if (!hr) return;
       if (!t.classList.contains('ox-card')) t.classList.add('ox-card');
