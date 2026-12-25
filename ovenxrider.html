@@ -658,9 +658,13 @@ $('ch-earn').innerHTML=`<div style="font-size:12px;color:var(--t2);margin-bottom
 <path d="M${pts[0][0]},${H} L${line} L${pts[n-1][0]},${H}Z" fill="url(#ag)"/><path class="ln" pathLength="1" d="M${line}" fill="none" stroke="url(#lg2)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg><div class="axl"><span>${labels[0]}</span><span>${labels[n-1]}</span></div>`}
 async function loadLeaderboard(s,e){const el=$('kpi-leaderboard');
 try{const{data}=await sb.from('kitchen_orders').select('assigned_rider,delivery_fee,delivery_started_at,completed_at,created_at').eq('status','COMPLETED').gte('completed_at',s.toISOString()).lte('completed_at',e.toISOString());
-const{data:riders}=await sb.from('rider_attendance').select('id,name,phone,branch');const rmap={};(riders||[]).forEach(r=>rmap[String(r.id)]=r);const agg={};
+const agg={};
 (data||[]).forEach(o=>{const id=String(o.assigned_rider);if(!agg[id])agg[id]={count:0,fees:0,totalMins:0,valid:0};agg[id].count++;agg[id].fees+=o.delivery_fee||0;const m=minsOf(o);if(m!=null){agg[id].totalMins+=m;agg[id].valid++}});
-const list=Object.entries(agg).map(([id,a])=>({id,name:(rmap[id]&&rmap[id].name)||('Rider '+id.slice(-4)),count:a.count,fees:a.fees,avg:a.valid?Math.round(a.totalMins/a.valid):null})).sort((a,b)=>b.count-a.count).slice(0,15);
+const top=Object.entries(agg).sort((a,b)=>b[1].count-a[1].count).slice(0,15);
+/* look up names only for the riders shown: loading the whole table stops at 1000 rows */
+const want=top.map(([id])=>id).filter(id=>id&&id!=='null'&&!id.startsWith('local-')&&!id.startsWith('idle-'));const rmap={};
+if(want.length){const{data:riders,error}=await sb.from('rider_attendance').select('id,name').in('id',want);if(error)console.error(error);(riders||[]).forEach(r=>rmap[String(r.id)]=r)}
+const list=top.map(([id,a])=>({id,name:(rmap[id]&&rmap[id].name)||('Rider '+id.slice(-4)),count:a.count,fees:a.fees,avg:a.valid?Math.round(a.totalMins/a.valid):null}));
 if(!list.length){el.innerHTML='<div class="empty" style="padding:24px 12px"><b>No deliveries yet</b>Leaderboard fills up as riders complete orders.</div>';return}
 el.innerHTML=list.map((r,i)=>`<div class="rank"><div class="pos ${i===0?'g1':i===1?'g2':i===2?'g3':''}">${i===0?'🏆':i+1}</div>
 <div class="who"><b>${esc(r.name)}${String(r.id)===String(riderId)?' <span style="color:var(--green);font-size:11px">· you</span>':''}</b><span>${r.count} deliveries${r.avg!=null?' · avg '+r.avg+' min':''}</span></div>
@@ -932,12 +936,5 @@ if(Date.now()-(s.ts||0)>16*3600*1000||(s.ts||0)<bizDayStart().getTime()){localSt
 $('rn').value=s.name;$('rp').value=s.phone;$('rb').value=s.branch||'MULTAN';riderLogin()}catch(e){console.error('autoResume',e)}}
 addEventListener('load',autoResume);
 </script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>
