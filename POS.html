@@ -782,6 +782,7 @@ img,canvas,video{max-width:100%}
           <button class="nav-btn" id="nav-history" onclick="switchView('history')">📅 History</button>
           <button class="nav-btn" id="nav-totals" onclick="switchView('totals')">📈 Totals</button>
           <button class="nav-btn" id="nav-foodpanda" onclick="switchView('foodpanda')" style="background:rgba(230,126,34,0.15);color:var(--orange);">🐼 FoodPanda</button>
+          <button class="nav-btn" id="nav-monthly" onclick="openMonthlyClosing()" style="display:none;background:rgba(39,174,96,0.15);color:var(--green);">📘 Monthly Closing</button>
           <button class="nav-btn" id="nav-crosscheck" onclick="switchView('crosscheck')" style="background:rgba(212,175,55,0.15);color:var(--gold);">🔍 Cross-Check</button>
           <button class="print-report-btn" id="nav-closeshifts" onclick="closeAllShifts()" style="background:var(--red);color:white;border-color:var(--red);font-weight:800;">🔒 CLOSE ALL SHIFTS & RESET</button>
           <button class="print-report-btn" id="nav-closepast" onclick="openCloseDayManual()" style="background:rgba(142,68,173,0.15);color:#bb77ff;border-color:rgba(142,68,173,0.4);font-weight:800;">🕐 CLOSE PAST DAY (ADMIN)</button>
@@ -3485,6 +3486,7 @@ function applyPOSPermissions() {
   gate('nav-history',     isAdmin || perms.history !== false);
   gate('nav-closeshifts', isAdmin || perms.admin_tools === true);
   gate('nav-crosscheck', isAdmin || perms.admin_tools === true);
+  gate('nav-monthly', isAdmin);
   gate('nav-credit', isAdmin || perms.credit === true);
   gate('nav-totals', isAdmin || perms.totals === true);
   gate('nav-analytics-1', isAdmin || perms.analytics === true);
@@ -17041,6 +17043,190 @@ body:has(#stk-modal[style*="display: flex"]) #exsync-pill{display:none !importan
   #stk-modal .grn-foot button{flex:1}
 }
 </style>
+<script id="monthly-closing">
+/* Monthly Closing screen (Admin only) */
+(function () {
+const CSS = `#mc{position:fixed;inset:0;z-index:7800;background:#111318;color:#f0f0f0;overflow:auto;font-size:14px}
+#mc .mc-wrap{max-width:860px;margin:0 auto;padding:16px 14px 60px}
+#mc .mc-top{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+#mc h2{margin:0 auto 0 0;font-size:20px}
+#mc h3{margin:20px 0 6px;font-size:15px}
+#mc input,#mc select,#mc button{background:#242830;color:#f0f0f0;border:1px solid rgba(255,255,255,.14);border-radius:8px;padding:7px 10px;font:inherit;color-scheme:dark}
+#mc button{cursor:pointer;font-weight:700}
+#mc input[type=number]{width:120px;max-width:100%;text-align:right}
+#mc table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#mc td{padding:7px 6px;border-bottom:1px solid rgba(255,255,255,.08);vertical-align:top}
+#mc td.r{text-align:right}
+#mc small{color:#9aa0b0}
+#mc summary{cursor:pointer;padding:8px 0}
+#mc .stk td{font-size:13px}
+#mc details{overflow-x:auto}
+#mc .big{font-size:20px;font-weight:800}
+#mc #mc-msg{color:#ff6b6b}
+@media(max-width:600px){#mc input[type=number]{width:88px}#mc td{padding:6px 3px;font-size:13px}}
+@media print{
+ html:has(body.mc-printing),body.mc-printing{width:auto !important;max-width:none !important;height:auto !important;overflow:visible !important;background:#fff !important}
+ body.mc-printing>*:not(#mc){display:none !important}
+ body.mc-printing>#mc{display:block !important;position:static;overflow:visible;background:#fff;color:#000}
+ #mc .no,#mc button{display:none !important}
+ #mc input,#mc select{background:#fff;color:#000;border:0;color-scheme:light}
+ #mc small{color:#444}
+}`;
+const HTML = `<div class="mc-wrap">
+<div class="mc-top no"><h2>Monthly Closing</h2><button id="mc-back">✕ Back to POS</button></div>
+<div class="mc-top no"><select id="mc-br"><option value="BWP">Bahawalpur</option><option value="MULTAN">Multan</option></select><input type="month" id="mc-mo"><button id="mc-go">Load</button><button id="mc-print">Print / PDF</button></div>
+<p id="mc-msg"></p><h3 id="mc-title"></h3><div id="mc-out"></div></div>`;
+function start(root) {
+
+const OWN=['Cheese','Electric Wasa','Shangrila','Sabroso','Sher SB','Genset Maintenance','Salaries','Electric Bill Branch','Rent Ware House','Alnoor','K And N\'s','Chicken','Other (owner paid)'];
+const BR=[['Warehouse','warehouse'],['Hafiz Veggies','veg|sabz'],['Next Cola & Coke','cola|coke|pepsi'],['Fuel & Builty','fuel|petrol|bilty|builty'],['Food Bill','food bill'],['Advances','advance'],['Dalisey Water','water|dalisey'],['Dawn Bread','dawn|bread'],['Service Charges','service charge'],['Staff Meal','staff (meal|food)'],['LPG','lpg'],['Bill Discount','discount'],['Maintenance','maint|repair'],['Diesel For Genset','dies[ae]l'],['Local Purchase','local'],['Delivery charges','delivery|rider'],['Company Service','company'],['Waste, Cancel & Complain','waste|cancel|complain'],['Complimentary','compli'],['Credit Food / Staff bills','credit food'],['Zakat','zakat'],['PRA Tax','tax|pra'],['Other Exp','']];
+const $=id=>root.querySelector('#mc-'+id),rs=n=>Math.round(n).toLocaleString('en-PK');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let D=null,M={};
+const num=k=>+M[k]||0, val=(k,auto)=>M[k]===undefined||M[k]===''?auto:+M[k];
+// Different spellings of one supplier, added under one head. Add a line here for a new one.
+const SAME=[['A. Rahim Food',/^arah(i|ee)m/],['Hafiz Vegetable',/^hafizveg/],['Latif Store',/^latif(super)?store/]];
+function mergeNames(auto,gone){const out={},from={},seen={};
+  Object.keys(auto).filter(n=>!gone[n]).forEach(n=>{const k=n.toLowerCase().replace(/[^a-z0-9]/g,''),hit=SAME.find(x=>x[1].test(k));
+    const head=hit?hit[0]:(seen[k.replace(/s$/,'')]||=n);
+    out[head]=(out[head]||0)+auto[n];(from[head]||=[]).push(n+' '+rs(auto[n]))});
+  return{out,from}}
+// ── Variance: the same working as POS → Cross-Check, shift by shift ──
+const NON_BILL=['cash-in','cash-out','void','return','expense','discarded','deleted-delivery','item-void'];
+function posFigures(rows){const sum=(a,f)=>a.reduce((s,t)=>s+(+f(t)||0),0),bills=rows.filter(t=>!NON_BILL.includes(t.method)),has=(list,m)=>list.includes(m);
+  const cash=sum(bills.filter(t=>has(['cash','staff'],t.method)),t=>t.total)+sum(bills.filter(t=>t.method==='split'),t=>t.split_cash)
+    -sum(rows.filter(t=>t.method==='cash-out'),t=>Math.abs(t.total||0))-sum(bills.filter(t=>t.type==='Delivery'&&has(['card','bank','jazzcash','staff'],t.method)),t=>t.rider_fee);
+  const online=sum(bills.filter(t=>has(['jazzcash','card','bank','foodpanda'],t.method)),t=>t.total)+sum(bills.filter(t=>t.method==='split'),t=>t.split_card);
+  const exp=sum(rows.filter(t=>t.method==='expense'&&!/^\s*\[FINANCE\]/i.test(t.items_text||'')),t=>Math.abs(t.total||0));
+  const stripped=sum(bills.filter(t=>t._feeStripped&&has(['cash','split','staff'],t.method)),t=>t.rider_fee),riders=sum(bills.filter(t=>t.type==='Delivery'&&has(['card','bank','jazzcash','staff'],t.method)),t=>t.rider_fee),out=sum(rows.filter(t=>t.method==='cash-out'),t=>Math.abs(t.total||0));
+  return{cash:cash-exp<0?cash:cash-exp,online,exp,sales:cash+riders+stripped+out,out,riders:riders+stripped,n:rows.length}}
+const bizStart=ms=>Math.floor((ms+5*3600000-10*3600000)/86400000)*86400000+5*3600000; // 10:00 AM Pakistan time
+const sesKey=x=>x.session_id||x.id;
+// each shift: last attempt, from the previous submission (or 10:00 AM) up to this submission
+function shiftWindows(dec){const ses={};
+  dec.forEach(x=>{const k=sesKey(x),end=Date.parse(x.shift_end),o=ses[k]||(ses[k]={k,last:x,end});if((x.attempt_no||1)>=(o.last.attempt_no||1))o.last=x;o.end=Math.max(o.end,end)});
+  const list=Object.values(ses);
+  list.forEach(o=>{o.start=bizStart(Date.parse(o.last.shift_end));list.forEach(p=>{if(p!==o&&p.end<o.end&&p.end>o.start)o.start=p.end})});
+  return list}
+function dayDiffs(dec,sales){const days={};shiftWindows(dec).forEach(o=>{const d=bizStart(Date.parse(o.last.shift_end));(days[d]=days[d]||[]).push(o)});
+  return Object.keys(days).map(Number).sort((a,b)=>a-b).map(start=>{const list=days[start],given=k=>list.reduce((a,o)=>a+(+o.last[k]||0),0);
+    const pos=list.map(o=>posFigures(sales[o.k]||[])),got=k=>pos.reduce((a,p)=>a+p[k],0);
+    const gc=given('cash_amount'),go=given('online_amount'),cash=gc-got('cash'),online=go-got('online');
+    const part=Object.fromEntries(['sales','out','riders','n'].map(k=>[k,got(k)]));
+    return{part,start,staff:[...new Set(list.map(o=>o.last.staff||'—'))].join(', '),gc,go,pc:got('cash'),po:got('online'),pe:got('exp'),ge:given('expenses_amount'),cash,online,total:cash+online}})}
+// read one shift's sales the same way Cross-Check does
+async function shiftSales(br,dec){const out={};
+  for(const o of shiftWindows(dec)){let rows=[];const seen=new Set();
+    for(let from=0;;from+=1000){const{data,error}=await sb.from('shift_transactions').select('*').eq('branch',br).gte('created_at',new Date(o.start).toISOString()).lte('created_at',new Date(o.end).toISOString())
+        .order('created_at',{ascending:true}).order('id',{ascending:true}).range(from,from+999);
+      if(error)throw error;const fresh=(data||[]).filter(r=>!seen.has(r.id));if(!fresh.length)break;fresh.forEach(r=>seen.add(r.id));rows=rows.concat(fresh)}
+    rows.forEach(_stripRiderFee);out[o.k]=rows}
+  return out}
+const signed=n=>(Math.round(n)>0?'+':'')+rs(n);
+function varList(c,typed){if(!c.days.length)return'<p style="color:#ff6b6b">No cashier reports found for this month, so the variance is 0.</p>';
+  const t=k=>c.days.reduce((a,x)=>a+x[k],0),two=(a,b)=>rs(a)+'<br><small>POS '+rs(b)+'</small>';
+  const how=x=>x.part?`<br><small>sales ${rs(x.part.sales)}<br>cash out −${rs(x.part.out)}<br>rider fees −${rs(x.part.riders)}<br>expenses −${rs(x.pe)}<br>${x.part.n} entries read</small>`:'';
+  const line=(label,x)=>row(label,two(x.gc,x.pc)+how(x),two(x.go,x.po),two(x.ge,x.pe),'<b>'+signed(x.total)+'</b><br><small>cash '+signed(x.cash)+'<br>online '+signed(x.online)+'</small>');
+  return`<details class="stk"><summary><b>Variance by day: ${signed(t('total'))}</b> <small>${c.days.length} days, as at each cashier submission</small></summary>`
+    +(typed?'<p style="color:#ff6b6b">You typed your own variance above, so that is used. Clear the box to use this total.</p>':'')
+    +'<div style="overflow-x:auto"><table>'+row('<b>Business day</b>','<b>Cash</b><br><small>cashier / POS</small>','<b>Online</b><br><small>cashier / POS</small>','<b>Expenses</b><br><small>cashier / POS</small>','<b>Difference</b>')
+    +c.days.map(x=>line(new Date(x.start).toLocaleDateString('en-GB',{timeZone:'Asia/Karachi',day:'2-digit',month:'short'})+'<br><small>'+esc(x.staff)+'</small>',x)).join('')
+    +line('<b>Total</b>',Object.fromEntries(['gc','pc','go','po','ge','pe','cash','online','total'].map(k=>[k,t(k)])))+'</table></div></details>';}
+const SC_SHARE=0.2; // company keeps this part of the service charge as profit
+function compute(d){
+  let gross=0;const c={fp:0,online:0,card:0},br=BR.map(()=>0),detail=BR.map(()=>[]);
+  d.tx.forEach(t=>{const v=+t.total||0;
+    if(t.type==='Expense'){const h=(t.items_text||t.return_reason||'').toLowerCase();let i=BR.findIndex(b=>b[1]&&new RegExp(b[1]).test(h));if(i<0)i=BR.length-1;br[i]+=Math.abs(v);detail[i].push(h+' '+rs(Math.abs(v)));return}
+    gross+=v;const m=(t.method||'').toLowerCase();
+    if(m==='foodpanda')c.fp+=v;else if(m==='bank')c.online+=v;else if(m==='card')c.card+=v;else if(m==='split')c.card+=+t.split_card||0;
+    else if(m==='staff')br[BR.findIndex(b=>b[1]==='credit food')]+=v});
+  const days=dayDiffs(d.dec,d.sales||{}),autoVar=days.reduce((a,x)=>a+x.total,0);
+  const variance=val('var',autoVar),net=gross+variance,credit=c.fp+c.online+c.card,cash=net-credit;
+  const sup={};(d.grn||[]).forEach(x=>{const n=(x.supplier||'Unnamed supplier').trim();sup[n]=(sup[n]||0)+(+x.grandtotal||0)});
+  const low=n=>n.toLowerCase().replace(/[^a-z]/g,''),used={},auto={};
+  Object.keys(sup).forEach(n=>{if(low(n).includes('warehouse')){used[n]=1;if(!br[0]){br[0]=sup[n];detail[0].push('from GRN')}}});
+  OWN.forEach(o=>{const w=low(o.split(' ')[0]);Object.keys(sup).forEach(n=>{if(!used[n]&&w!=='other'&&w!=='electric'&&low(n).includes(w)){used[n]=1;auto[o]=(auto[o]||0)+sup[n]}})});
+  const till=d.tx.filter(t=>t.type==='Expense').map(t=>low(t.items_text||t.return_reason||''));
+  Object.keys(sup).forEach(n=>{const w=low(n.split(' ')[0]);if(!used[n]&&!(w.length>2&&till.some(x=>x.includes(w))))auto[n]=sup[n]});
+  const merged=mergeNames(auto,M.gone||{}),names=[...new Set([...OWN,...Object.keys(merged.out),...(M.added||[])])].filter(n=>!(M.gone||{})[n]);
+  const owners=names.map(n=>{const a=merged.out[n]??auto[n];return{n,grn:a,from:merged.from[n],v:val('o:'+n,0)}});
+  const branch=br.reduce((a,v,i)=>a+val('b'+i,v),0),owner=owners.reduce((a,o)=>a+o.v,0);
+  const open=val('open',d.open.value),close=val('close',d.close.value),scIdx=BR.findIndex(b=>b[0]==='Service Charges'),scShare=val('b'+scIdx,br[scIdx])*SC_SHARE,profit=gross-owner-branch+scShare;
+  return{scShare,owners,days,autoVar,gross,variance,net,credit,cash,c,br,detail,branch,owner,open,close,profit,actual:profit+close-open};
+}
+const key=()=>'closing2:'+D.branch+':'+D.month;
+const row=(...x)=>'<tr>'+x.map((v,i)=>`<td class="${i?'r':''}">${v}</td>`).join('')+'</tr>';
+const inp=(k,auto)=>`<input type="number" data-k="${k}" value="${esc(M[k]??'')}" placeholder="${auto===undefined?'':Math.round(auto)}">`;
+function totals(){const c=compute(D),miss=c.owners.some(o=>o.n!=='Other (owner paid)'&&(M['o:'+o.n]??'')==='');
+  $('sum').innerHTML='<h3>Profit / Loss</h3><table>'+row('Total Income',rs(c.gross))+row('Total Expenses',rs(c.owner+c.branch))+row('Service charge, company share (20%)','+'+rs(c.scShare))+row('<b>Profit / Loss</b>','<span class="big">'+rs(c.profit)+'</span>')+row('Running Stock (closing − opening)',rs(c.close-c.open))+row('<b>Actual Profit / Loss</b>','<span class="big">'+rs(c.actual)+'</span>')+row('Owner paid total',rs(c.owner))+row('Branch paid total',rs(c.branch))+row('Difference (cash sale − branch paid)',rs(c.cash-c.branch))+'</table>'
+  +(miss?'<p style="color:#ff6b6b">Not final: some bills are empty. Type 0 if there was none.</p>':'');}
+function render(){const c=compute(D),opened=[...$('out').querySelectorAll('details')].map(x=>x.open);
+  $('title').textContent=$('br').selectedOptions[0].text+' · '+D.month;
+  const cr=[['Food Panda',c.c.fp,'fp'],['Online Payment',c.c.online,'on'],['Meezan Bank (card)',c.c.card,'mz']];
+  const stock=(l,k,s)=>row(l+` <small>${s.date?'count of '+s.date:'NO COUNT FOUND, type it'}</small>`,inp(k,s.value));
+  $('out').innerHTML='<div id="mc-sum"></div><h3>Income</h3><table>'+row('Gross Income',rs(c.gross))+row('Variance <small>filled from shift reports; + extra, − short</small>',inp('var',c.autoVar))+row('Net Sale',rs(c.net))+row('Credit Sale',rs(c.credit))+row('Cash Sale',rs(c.cash))+stock('Opening stock','open',D.open)+stock('Closing stock','close',D.close)+'</table>'
+  +varList(c,(M.var??'')!=='')+stockList('Opening stock items',D.open,(M.open??'')!=='')+stockList('Closing stock items',D.close,(M.close??'')!=='')
+  +'<h3>Credit Sale Details</h3><table>'+row('','Amount','Received','Tax on amount','Tax ratio')+cr.map(([l,v,k])=>row(l,rs(v),inp(k+'r'),inp(k+'t'),v&&num(k+'t')?(100*num(k+'t')/v).toFixed(1)+'%':'-')).join('')+'</table>'
+  +'<h3>Owner Paid</h3><p><small>Type only what the owner paid. GRN totals are shown for reference and are not counted. Type 0 if the owner paid nothing.</small></p><table>'+c.owners.map(o=>row(esc(o.n)+(o.grn?` <small class="no">GRN total ${rs(o.grn)}, not counted</small>`:'')+(o.from&&o.from.length>1?`<br><small class="no">${esc(o.from.join(' + '))}</small>`:''),inp('o:'+o.n)+` <button class="no" data-del="${esc(o.n)}" title="Remove">✕</button>`)).join('')+'</table><p class="no"><input id="mc-newrow" placeholder="New account name"> <button id="mc-add">+ Add row</button></p>'
+  +`<details><summary><b>Branch Paid (till expenses): ${rs(c.branch)}</b> <small>counted in the total, open to check</small></summary><table>`+BR.map((b,i)=>row(b[0]+(c.detail[i].length?`<br><small class="no">${esc(c.detail[i].join(', '))}</small>`:''),inp('b'+i,c.br[i]))).join('')+'</table></details>';
+  $('out').querySelectorAll('details').forEach((x,i)=>{x.open=!!opened[i]});
+  totals();}
+async function all(table,cols,dateCol,br,a,b){let out=[];for(let i=0;;i+=1000){const{data,error}=await sb.from(table).select(cols).eq('branch',br).gte(dateCol,a).lte(dateCol,b).order('id').range(i,i+999);if(error)throw error;out=out.concat(data);if(data.length<1000)return out}}
+async function stockAt(br,before){const{data,error}=await sb.from('pos_closing_items').select('bizday').eq('branch',br).lte('bizday',before).order('bizday',{ascending:false}).limit(1);if(error)throw error;
+  if(!data.length)return{value:0,date:''};const day=data[0].bizday,rows=await all('pos_closing_items','id,itemname,unit,physical,expected,costperunit','bizday',br,day,day);
+  const items=rows.map(x=>{const qty=+(x.physical??x.expected)||0,cost=+x.costperunit||0;return{name:x.itemname||'(no name)',unit:x.unit||'',qty,cost,value:qty*cost,counted:x.physical!=null}}).sort((a,b)=>a.name.localeCompare(b.name));
+  return{date:day,value:items.reduce((a,x)=>a+x.value,0),items}}
+const dec2=n=>(+n).toLocaleString('en-PK',{maximumFractionDigits:4});
+function stockList(label,s,typed){
+  if(!s.items)return'';
+  const noCost=s.items.filter(x=>x.qty&&!x.cost).length,notCounted=s.items.filter(x=>!x.counted).length;
+  return`<details class="stk"><summary><b>${label}: Rs ${rs(s.value)}</b> <small>count of ${s.date}, ${s.items.length} items, open to check</small></summary>`
+    +(typed?'<p style="color:#ff6b6b">You typed your own figure above, so that is used instead of this total.</p>':'')
+    +(noCost?`<p style="color:#ff6b6b">${noCost} item(s) have stock but no saved cost, so they add Rs 0.</p>`:'')
+    +(notCounted?`<p><small>* ${notCounted} item(s) were not counted; the expected quantity is used.</small></p>`:'')
+    +'<table>'+row('<b>Item</b>','<b>Quantity</b>','<b>Cost per unit</b>','<b>Value (Rs)</b>')
+    +s.items.map(x=>row(esc(x.name)+(x.counted?'':' *'),dec2(x.qty)+' '+esc(x.unit),x.cost?dec2(x.cost):'<span style="color:#ff6b6b">none</span>',x.value.toLocaleString('en-PK',{maximumFractionDigits:2}))).join('')
+    +row('<b>Total</b>','','','<b>'+rs(s.value)+'</b>')+'</table></details>';}
+{
+ $('br').value=activeBranch;
+ const n=new Date();$('mo').value=new Date(Date.UTC(n.getFullYear(),n.getMonth()-1,1)).toISOString().slice(0,7);
+ $('go').onclick=async()=>{const br=$('br').value,month=$('mo').value;if(!month)return;const[y,m]=month.split('-').map(Number),a=month+'-01',b=month+'-'+new Date(Date.UTC(y,m,0)).getUTCDate(),prev=new Date(Date.UTC(y,m-1,0)).toISOString().slice(0,10);
+  $('msg').textContent='Loading…';$('out').innerHTML='';$('title').textContent='';
+  try{   const from=a+'T05:00:00.000Z',to=new Date(Date.UTC(y,m,1,5)).toISOString();
+   const[tx,grn,dec,open,close]=await Promise.all([all('shift_transactions','id,type,method,total,split_card,items_text,return_reason','date',br,a,b),all('pos_grn','id,supplier,grandtotal','bizday',br,a,b),all('cashier_declarations','id,session_id,attempt_no,staff,cash_amount,online_amount,expenses_amount,shift_end','shift_end',br,from,to),stockAt(br,prev),stockAt(br,b)]);
+   const sales=await shiftSales(br,dec);
+   D={branch:br,month,tx,grn,dec,open,close,sales};try{M=JSON.parse(localStorage.getItem(key()))||{}}catch(e){M={}}
+   $('msg').textContent=tx.length?'':'No records found for this month.';render();}
+  catch(e){$('msg').textContent='Could not load: '+e.message}};
+ $('out').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;M[k]=e.target.value;try{localStorage.setItem(key(),JSON.stringify(M))}catch(x){$('msg').textContent='Could not save on this computer. Print before closing.'}totals()});
+ $('out').addEventListener('change',e=>{if(/^(fp|on|mz)t$|^var$|^open$|^close$/.test(e.target.dataset.k||''))render()});
+ const keep=()=>{try{localStorage.setItem(key(),JSON.stringify(M))}catch(x){$('msg').textContent='Could not save on this computer. Print before closing.'}render()};
+ $('out').addEventListener('click',e=>{const n=e.target.dataset.del;
+  if(n!==undefined){M.gone={...M.gone,[n]:1};M.added=(M.added||[]).filter(x=>x!==n);delete M['o:'+n];keep()}
+  else if(e.target.id==='mc-add'){const v=$('newrow').value.trim();if(!v)return;if(M.gone)delete M.gone[v];M.added=[...(M.added||[]),v];keep()}});
+}
+
+}
+window.openMonthlyClosing = function () {
+  if (currentStaffRole !== 'Admin') { showToast('Admin only', 'error'); return; }
+  if (!sb) { showToast('No connection yet — try again', 'error'); return; }
+  if (document.getElementById('mc')) return;
+  if (!document.getElementById('mc-css')) document.head.insertAdjacentHTML('beforeend', '<style id="mc-css">' + CSS + '</style>');
+  const root = document.createElement('div');
+  root.id = 'mc'; root.innerHTML = HTML;
+  document.body.appendChild(root); document.body.classList.add('mc-open');
+  start(root);
+  root.querySelector('#mc-back').onclick = () => { root.remove(); document.body.classList.remove('mc-open'); };
+  root.querySelector('#mc-print').onclick = () => {
+    // A4 for this report; the POS normally prints on the 80mm roll
+    const page = document.createElement('style'); page.textContent = '@media print{@page{size:A4;margin:10mm}}';
+    document.head.appendChild(page); document.body.classList.add('mc-printing');
+    window.addEventListener('afterprint', () => { page.remove(); document.body.classList.remove('mc-printing'); }, { once: true });
+    window.print();
+  };
+};
+})();
+</script>
 <script id="ox-mobile-js">
 (function(){
   const vp = document.querySelector('meta[name="viewport"]');
