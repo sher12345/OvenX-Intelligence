@@ -17151,14 +17151,17 @@ function compute(d){
   const merged=mergeNames(auto,M.gone||{}),names=[...new Set([...OWN,...Object.keys(merged.out),...(M.added||[])])].filter(n=>!(M.gone||{})[n]);
   const owners=names.map(n=>{const a=merged.out[n]??auto[n];return{n,grn:a,from:merged.from[n],v:val('o:'+n,0)}});
   const branch=br.reduce((a,v,i)=>a+val('b'+i,v),0),owner=owners.reduce((a,o)=>a+o.v,0);
-  const open=val('open',d.open.value),close=val('close',d.close.value),scIdx=BR.findIndex(b=>b[0]==='Service Charges'),scShare=val('b'+scIdx,br[scIdx])*SC_SHARE,profit=gross-owner-branch+scShare;
-  return{scShare,owners,days,autoVar,gross,variance,net,credit,cash,c,br,detail,branch,owner,open,close,profit,actual:profit+close-open};
+  const open=val('open',d.open.value),close=val('close',d.close.value),scIdx=BR.findIndex(b=>b[0]==='Service Charges'),scShare=val('b'+scIdx,br[scIdx])*SC_SHARE,ded=[['fp',c.fp],['on',c.online],['mz',c.card]].reduce((a,[k,v])=>a+val(k+'t',(M[k+'r']??'')===''?0:v-num(k+'r')),0),profit=gross-owner-branch-ded+scShare;
+  const goods=Object.values(sup).reduce((a,v)=>a+v,0),wh=val('b0',br[0]),tillExp=branch-wh,branchProfit=gross-tillExp-goods-ded+scShare;
+  return{ded,goods,tillExp,branchProfit,scShare,owners,days,autoVar,gross,variance,net,credit,cash,c,br,detail,branch,owner,open,close,profit,actual:profit+close-open};
 }
 const key=()=>'closing2:'+D.branch+':'+D.month;
 const row=(...x)=>'<tr>'+x.map((v,i)=>`<td class="${i?'r':''}">${v}</td>`).join('')+'</tr>';
 const inp=(k,auto)=>`<input type="number" data-k="${k}" value="${esc(M[k]??'')}" placeholder="${auto===undefined?'':Math.round(auto)}">`;
 function totals(){const c=compute(D),miss=c.owners.some(o=>o.n!=='Other (owner paid)'&&(M['o:'+o.n]??'')==='');
-  $('sum').innerHTML='<h3>Profit / Loss</h3><table>'+row('Total Income',rs(c.gross))+row('Total Expenses',rs(c.owner+c.branch))+row('Service charge, company share (20%)','+'+rs(c.scShare))+row('<b>Profit / Loss</b>','<span class="big">'+rs(c.profit)+'</span>')+row('Running Stock (closing − opening)',rs(c.close-c.open))+row('<b>Actual Profit / Loss</b>','<span class="big">'+rs(c.actual)+'</span>')+row('Owner paid total',rs(c.owner))+row('Branch paid total',rs(c.branch))+row('Difference (cash sale − branch paid)',rs(c.cash-c.branch))+'</table>'
+  const big=n=>'<span class="big">'+rs(n)+'</span>',sc=row('Service charge, company share (20%)','+'+rs(c.scShare)),dd=row('Card, online &amp; Food Panda deductions',rs(c.ded)),stk=row('Running Stock (closing − opening)',rs(c.close-c.open));
+  $('sum').innerHTML='<h3>Branch Closing</h3><table>'+row('Total Income',rs(c.gross))+row('Till expenses <small>without the Warehouse line</small>',rs(c.tillExp))+row('Goods received from warehouse <small>GRN</small>',rs(c.goods))+dd+sc+row('<b>Branch Profit / Loss</b>',big(c.branchProfit))+stk+row('<b>Actual Branch Profit / Loss</b>',big(c.branchProfit+c.close-c.open))+row('Difference (cash sale − branch paid)',rs(c.cash-c.branch))+'</table>'
+  +'<h3>Overall Closing</h3><table>'+row('Total Income',rs(c.gross))+row('Branch paid total',rs(c.branch))+row('Owner paid total',rs(c.owner))+row('Total Expenses',rs(c.owner+c.branch))+dd+sc+row('<b>Profit / Loss</b>',big(c.profit))+stk+row('<b>Actual Profit / Loss</b>',big(c.actual))+'</table>'
   +(miss?'<p style="color:#ff6b6b">Not final: some bills are empty. Type 0 if there was none.</p>':'');}
 function render(){const c=compute(D),opened=[...$('out').querySelectorAll('details')].map(x=>x.open);
   $('title').textContent=$('br').selectedOptions[0].text+' · '+D.month;
