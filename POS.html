@@ -17289,3 +17289,131 @@ window.openMonthlyClosing = function () {
   enhance();
 })();
 </script>
+<script id="night-count-conversions">
+(function () {
+  'use strict';
+  // An ingredient that gets turned into another stock item. ratio = grams made from 1 g used,
+  // also = other ingredients needed per 1 g. The made amount shows in GRN +, the ingredients come out of it.
+  const RULES = [
+    { from: 'Lui Paste', to: 'Red Mild', ratio: 2 },
+    // 1000 g mayo + 250 g chili garlic = 1250 g chili mayo
+    { from: 'Mayonese', to: 'Chilli Mayo Sauce', ratio: 1.25, also: [['Chili Garlic 4L', 0.25]], fixed: true }
+  ];
+  const N = _stkN, round = v => Math.round(v * 1000) / 1000;
+  let ready = false, state = {};
+  const day = () => (document.getElementById('stk-c-day') || {}).value;
+  const key = d => 'ovenx_conv:' + activeBranch + ':' + d;
+  const ratioKey = r => 'ovenx_convratio:' + activeBranch + ':' + ingCanon(r.from);
+  const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const idOf = name => { const i = _stk.ing.find(x => ingCanon(x.name) === ingCanon(name)); return i ? String(i.id) : ''; };
+  const rowOf = id => document.querySelector('#astock-body tr[data-id="' + id + '"]');
+  const links = () => RULES.map(r => ({ r, src: idOf(r.from), dst: idOf(r.to), also: (r.also || []).map(a => ({ id: idOf(a[0]), per: a[1] })) }))
+    .filter(l => l.src && l.dst && l.also.every(a => a.id));
+  const ids = l => [l.src, l.dst].concat(l.also.map(a => a.id));
+  // real GRN of a row, remembered before any batch is added to the cell
+  const grnOf = tr => { const c = tr.querySelector('.stk-cg'); if (c.dataset.grn === undefined) c.dataset.grn = c.dataset.v; return N(c.dataset.grn); };
+
+  // blank quantity = everything used beyond sales
+  function autoQty(src) {
+    const tr = rowOf(src); if (!tr) return 0;
+    const ph = tr.querySelector('.stk-cph').value; if (ph === '') return 0;
+    return Math.max(0, round(N(tr.querySelector('.stk-co').value) + grnOf(tr) - N(ph) - (_stkPOS[src] || 0)));
+  }
+
+  const origCalc = window.stkCloseCalc;
+  function apply() {
+    if (!ready) return;
+    const ls = links(), move = {};
+    ls.forEach(l => ids(l).forEach(id => { move[id] = 0; }));
+    ls.forEach(l => {
+      const s = state[l.src]; if (!s || !s.on || !(N(s.ratio) > 0)) return;
+      const q = s.qty === '' ? autoQty(l.src) : N(s.qty);
+      move[l.src] -= q;
+      move[l.dst] += q * N(s.ratio);
+      l.also.forEach(a => { move[a.id] -= q * a.per; });
+      const el = rowOf(l.src) && rowOf(l.src).querySelector('.conv-qty');
+      if (el) el.placeholder = 'auto ' + q;
+    });
+    Object.keys(move).forEach(id => {
+      const tr = rowOf(id); if (!tr) return;
+      const cell = tr.querySelector('.stk-cg'), grn = grnOf(tr), m = round(move[id]);
+      cell.dataset.v = round(grn + m);   // Available, the total and Save all read this
+      cell.textContent = '+' + round(grn);
+      if (m) {
+        const note = document.createElement('div');
+        note.style.cssText = 'font-size:11px;white-space:nowrap;color:' + (m > 0 ? '#27ae60' : '#e67e22') + ';';
+        note.textContent = m > 0 ? '+' + m + ' made' : m + ' to sauce';
+        cell.appendChild(note);
+      }
+      origCalc(tr.querySelector('.stk-co'));
+    });
+  }
+  window.stkCloseCalc = function (el) { origCalc(el); apply(); };
+
+  function addControls() {
+    links().forEach(l => {
+      const tr = rowOf(l.src); if (!tr) return;
+      let box = tr.querySelector('.conv-box');
+      if (!box) {
+        box = document.createElement('div');
+        box.className = 'conv-box';
+        box.style.cssText = 'font-weight:400;font-size:11px;color:#9aa0b0;margin-top:4px;white-space:nowrap;';
+        const inp = 'background:#242830;color:#f0f0f0;border:1px solid rgba(255,255,255,0.15);border-radius:6px;padding:3px 5px;width:70px;';
+        box.innerHTML = '<label><input type="checkbox" class="conv-on"> Made into ' + l.r.to + '</label><br>' +
+          'used <input type="number" step="any" class="conv-qty" style="' + inp + '"> × <input type="number" step="any" class="conv-ratio" placeholder="?" style="' + inp + 'width:52px;">';
+        tr.cells[0].appendChild(box);
+        if (l.r.fixed) {
+          box.querySelector('.conv-ratio').style.display = 'none';
+          box.querySelector('.conv-ratio').previousSibling.textContent = ' g mayo (+ 25% chili garlic)';
+        }
+        const changed = () => {
+          const s = state[l.src] = { on: box.querySelector('.conv-on').checked, qty: box.querySelector('.conv-qty').value, ratio: box.querySelector('.conv-ratio').value };
+          write(key(day()), state);
+          if (!l.r.fixed && N(s.ratio) > 0) write(ratioKey(l.r), s.ratio);
+          apply();
+        };
+        box.addEventListener('input', changed);
+        box.addEventListener('change', changed);
+      }
+      const s = state[l.src];
+      box.querySelector('.conv-on').checked = s.on;
+      box.querySelector('.conv-qty').value = s.qty;
+      box.querySelector('.conv-ratio').value = s.ratio;
+    });
+  }
+
+  const prevLoad = window.stkCloseLoadPOS;
+  window.stkCloseLoadPOS = async function () {
+    ready = false;
+    const r = await prevLoad.apply(this, arguments);
+    const d = day(), stored = read(key(d)) || {};
+    const saved = _stk.closing.find(c => c.bizday === d);
+    state = {};
+    links().forEach(l => {
+      let s = stored[l.src];
+      if (!s) {
+        s = { on: false, qty: '', ratio: read(ratioKey(l.r)) || l.r.ratio };
+        // saved count opened on another device: work the batch out from the saved GRN figure
+        const it = saved && _stk.closingItems.find(x => x.closing_id === saved.id && String(x.ingredient_id) === l.src);
+        const used = it && rowOf(l.src) ? round(grnOf(rowOf(l.src)) - N(it.grntoday)) : 0;
+        if (used > 0.5) s = { on: true, qty: String(used), ratio: s.ratio };
+      }
+      if (l.r.fixed) s.ratio = l.r.ratio;
+      state[l.src] = s;
+    });
+    ready = true;
+    addControls();
+    apply();
+    return r;
+  };
+
+  const prevSave = window.stkCloseSave;
+  window.stkCloseSave = async function () {
+    const bad = links().find(l => state[l.src] && state[l.src].on && !(N(state[l.src].ratio) > 0));
+    if (bad) { showToast('Enter the × figure for ' + bad.r.from + ' or untick it', 'error'); return; }
+    apply();
+    return prevSave.apply(this, arguments);
+  };
+})();
+</script>
