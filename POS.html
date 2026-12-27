@@ -14544,7 +14544,13 @@ async function syncStock(rows, cutISO, day) {
   }
 }
 
+let _stkSaving = false;
 window.stkCloseSave = async function () {
+  if (_stkSaving) return;   // a second tap while saving must not create a second report
+  _stkSaving = true;
+  try { await stkCloseSaveOnce(); } finally { _stkSaving = false; }
+};
+async function stkCloseSaveOnce() {
   const day = document.getElementById('stk-c-day').value, by = (typeof currentStaff !== 'undefined' && currentStaff) || '';
   const wsISO = _dtLocalToISO(document.getElementById('stk-c-ws').value), weISO = _dtLocalToISO(document.getElementById('stk-c-we').value);
   if (!wsISO || !weISO || wsISO >= weISO) { showToast('Set a valid shift start and end', 'error'); return; }
@@ -14557,25 +14563,38 @@ window.stkCloseSave = async function () {
     items.push({ ing, opening, grn, pos, expected, physical, counted, variance: counted ? physical - expected : 0 });
   });
   if (!items.some(i => i.counted)) { showToast('Enter at least one physical count', 'error'); return; }
-  const old = _stk.closing.find(c => c.bizday === day);
-  if (old && !confirm('A count for ' + day + ' already exists. Replace it?')) return;
+  // ask the database, not this screen's list: another device may have saved this day already
+  const { data: olds, error: oldErr } = await sb.from('pos_closing').select('id').eq('branch', activeBranch).eq('bizday', day);
+  if (oldErr) { showToast('Could not check for a saved count: ' + oldErr.message, 'error'); return; }
+  if (olds.length && !confirm('A count for ' + day + ' already exists. Replace it?')) return;
   const cid = genId(), br = activeBranch, varCost = items.reduce((s, i) => s + i.variance * N(i.ing.costperunit), 0);
-  if (old) {
-    await sbWrite('pos_closing_items', 'delete', null, { eq: [['closing_id', old.id]] });
-    await sbWrite('pos_closing', 'delete', null, { eq: [['id', old.id]] });
-  }
   const h = await sbWrite('pos_closing', 'insert', [{ id: cid, branch: br, bizday: day, closedby: by, variancecost: varCost, cutoff_at: weISO, window_start_at: wsISO, created_at: new Date().toISOString() }]);
   if (h.error) { showToast('Save failed: ' + h.error + ' (run the SQL first)', 'error'); return; }
   const rows = items.map(i => ({ id: genId(), closing_id: cid, branch: br, bizday: day, ingredient_id: i.ing.id, itemname: i.ing.name, unit: i.ing.unit, opening: i.opening, grntoday: i.grn, posconsumed: i.pos, expected: i.expected, physical: i.physical, counted: i.counted, variance: i.variance, costperunit: N(i.ing.costperunit), variancecost: i.variance * N(i.ing.costperunit), created_at: new Date().toISOString() }));
   for (let k = 0; k < rows.length; k += 100) {
     const r = await sbWrite('pos_closing_items', 'insert', rows.slice(k, k + 100));
-    if (r.error) { showToast('Items failed: ' + r.error, 'error'); return; }
+    if (r.error) {
+      // remove the half-written report; the earlier one is still there
+      await sbWrite('pos_closing_items', 'delete', null, { eq: [['closing_id', cid]] });
+      await sbWrite('pos_closing', 'delete', null, { eq: [['id', cid]] });
+      alert('COUNT NOT SAVED. Do not close this page; take a screenshot of this message.\n\n' + r.error); return;
+    }
+  }
+  const chk = await sb.from('pos_closing_items').select('id', { count: 'exact', head: true }).eq('closing_id', cid);
+  if (chk.error || chk.count !== rows.length) {
+    alert('Could not confirm the save (' + (chk.error ? chk.error.message : chk.count + ' of ' + rows.length + ' rows') + '). The earlier count was not removed. Take a screenshot of this message.');
+    return;
+  }
+  // only now that the new report is fully written, remove the earlier one(s)
+  for (const old of olds) {
+    await sbWrite('pos_closing_items', 'delete', null, { eq: [['closing_id', old.id]] });
+    await sbWrite('pos_closing', 'delete', null, { eq: [['id', old.id]] });
   }
   if (isLatest(day, cid)) await syncStock(rows.filter(r => r.counted), weISO, day);
   else showToast('Older day saved to history only — live stock not changed', 'success');
   showToast('Count saved · kitchen-vs-POS cost ' + R(-varCost));
   _stk.view = 'hist'; _stk.repId = cid; _stk.repEdit = false; stkOpen();
-};
+}
 
 /* ═════════════ 5) CLOSING REPORT (view, edit, forward recalc) ═════════════ */
 const calcRow = i => { const av = N(i.opening) + N(i.grntoday), k = av - N(i.physical), d = k - N(i.posconsumed); return { av, k, d, x: d * N(i.costperunit) }; };
@@ -17414,6 +17433,53 @@ window.openMonthlyClosing = function () {
     if (bad) { showToast('Enter the × figure for ' + bad.r.from + ' or untick it', 'error'); return; }
     apply();
     return prevSave.apply(this, arguments);
+  };
+})();
+</script>
+<script id="night-count-device-copy">
+(function () {
+  'use strict';
+  // Keeps typed counts on this device until the database confirms the save (weak kitchen internet).
+  const day = () => (document.getElementById('stk-c-day') || {}).value;
+  const key = d => 'ovenx_count_copy:' + activeBranch + ':' + d;
+  const read = d => { try { return JSON.parse(localStorage.getItem(key(d))) || {}; } catch (e) { return {}; } };
+  const keep = e => {
+    const el = e.target;
+    if (!el.matches || !el.matches('.stk-cph') || !day()) return;
+    const tr = el.closest('tr[data-id]'); if (!tr) return;
+    const copy = read(day());
+    copy[tr.dataset.id] = { v: el.value, at: Date.now() };
+    try { localStorage.setItem(key(day()), JSON.stringify(copy)); } catch (err) {}
+  };
+  document.addEventListener('input', keep, true);
+
+  function restore() {
+    const d = day(); if (!d) return;
+    const copy = read(d), saved = _stk.closing.find(c => c.bizday === d);
+    const savedAt = saved ? Date.parse(saved.created_at) || 0 : 0;
+    let n = 0;
+    Object.keys(copy).forEach(id => {
+      if (copy[id].at <= savedAt) return;   // a later save already exists
+      const tr = document.querySelector('#astock-body tr[data-id="' + id + '"]'); if (!tr) return;
+      const el = tr.querySelector('.stk-cph');
+      if (el.value === copy[id].v) return;
+      el.value = copy[id].v; n++;
+      window.stkCloseCalc(el);
+    });
+    if (n) showToast(n + ' counts brought back from this device. Press Save Count.', 'success');
+  }
+
+  const prevLoad = window.stkCloseLoadPOS;
+  window.stkCloseLoadPOS = async function () {
+    try { return await prevLoad.apply(this, arguments); } finally { restore(); }
+  };
+
+  const prevSave = window.stkCloseSave;
+  window.stkCloseSave = async function () {
+    const d = day();
+    await prevSave.apply(this, arguments);
+    // the screen only moves to the report after a confirmed save
+    if (_stk.view === 'hist') { try { localStorage.removeItem(key(d)); } catch (e) {} }
   };
 })();
 </script>
