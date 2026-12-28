@@ -7638,8 +7638,8 @@ async function exportExpensesExcel() {
   if (typeof ExcelJS === 'undefined') { showToast('Excel library not loaded — refresh the page', 'error'); return; }
   if (!sb || !isOnline) { showToast('No internet connection', 'error'); return; }
 
-  const fromVal = (_sharedDateRange && _sharedDateRange.from) || (bizDayFrom());
-  const toVal   = (_sharedDateRange && _sharedDateRange.to)   || (bizDayTo());
+  const fromVal = (_sharedDateRange && _sharedDateRange.from) || (window.reportDayFrom());
+  const toVal   = (_sharedDateRange && _sharedDateRange.to)   || (window.reportDayTo());
   const fromISO = _dtLocalToISO(fromVal), toISO = _dtLocalToISO(toVal);
   showToast('Preparing expenses export…', 'success');
 
@@ -11880,10 +11880,9 @@ function toggleAnalyticsPanel() {
       document.getElementById('a-date-from').value = _sharedDateRange.from;
       document.getElementById('a-date-to').value = _sharedDateRange.to;
     } else {
-      const today = bizDayTo();
-      const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0,10) + 'T00:00';
-      if (!document.getElementById('a-date-from').value) document.getElementById('a-date-from').value = monthStart;
-      if (!document.getElementById('a-date-to').value) document.getElementById('a-date-to').value = today;
+      // Same one-day shift range as the other report tabs
+      document.getElementById('a-date-from').value = window.reportDayFrom();
+      document.getElementById('a-date-to').value = window.reportDayTo();
     }
     loadInvIngredients();
     aPopulateMenuSelector();
@@ -17485,5 +17484,66 @@ window.openMonthlyClosing = function () {
     // the screen only moves to the report after a confirmed save
     if (_stk.view === 'hist') { try { localStorage.removeItem(key(d)); } catch (e) {} }
   };
+})();
+</script>
+<script id="date-pickers-shift-day">
+// Report date pickers show the previous shift until 10:00, then the new one.
+// If the old shift is still not closed, they stay on it so it can be closed. Billing dates are not affected.
+(function () {
+  let closedNext = '';   // day after the last closure, refreshed in the background
+  function viewDay() {
+    const clock = _clockDay();
+    const open = closedNext > todayKey() ? closedNext : todayKey();
+    return open < clock ? open : clock;
+  }
+  const hh = n => String(n).padStart(2, '0');
+  const from = () => viewDay() + 'T' + hh(BIZ_DAY_START_HOUR) + ':00';
+  const to = () => new Date(new Date(viewDay() + 'T00:00:00Z').getTime() + 86400000).toISOString().slice(0, 10) + 'T' + hh(BIZ_DAY_START_HOUR - 1) + ':59';
+  window.reportDayFrom = from; window.reportDayTo = to;
+
+  window._loadSharedDateRange = function () {
+    try {
+      const r = JSON.parse(localStorage.getItem('ovenx_shared_daterange_' + activeBranch) || 'null');
+      _sharedDateRange = (r && r.day === viewDay()) ? r : null;
+    } catch (e) { _sharedDateRange = null; }
+  };
+  window.syncDateRangeFromInputs = function (fromId, toId) {
+    const f = document.getElementById(fromId), t = document.getElementById(toId);
+    if (!f || !t) return;
+    _sharedDateRange = { from: f.value, to: t.value, day: viewDay() };
+    try { localStorage.setItem('ovenx_shared_daterange_' + activeBranch, JSON.stringify(_sharedDateRange)); } catch (e) {}
+  };
+  window._applySharedRangeOrDefault = function (fromId, toId) {
+    const f = document.getElementById(fromId), t = document.getElementById(toId);
+    if (!f || !t) return;
+    const r = _sharedDateRange && _sharedDateRange.from && _sharedDateRange.to ? _sharedDateRange : null;
+    f.value = r ? r.from : from();
+    t.value = r ? r.to : to();
+  };
+
+  // Roll the pickers over at 10:00 even if the screen is left open
+  let shown = '';
+  async function tick() {
+    try {
+      if (sb) {
+        const { data } = await sb.from('shift_closures').select('date').eq('branch', activeBranch)
+          .order('date', { ascending: false }).limit(1).maybeSingle();
+        closedNext = data && data.date ? new Date(new Date(data.date + 'T00:00:00Z').getTime() + 86400000).toISOString().slice(0, 10) : '';
+      }
+    } catch (e) {}
+    const day = viewDay();
+    if (shown && shown !== day) {
+      _sharedDateRange = null;
+      [['cash-date-from', 'cash-date-to'], ['closing-date-from', 'closing-date-to'], ['history-date-picker', 'history-date-to-picker'],
+       ['xc-date-from', 'xc-date-to'], ['totals-date-from', 'totals-date-to'], ['a-date-from', 'a-date-to']].forEach(p => {
+        const f = document.getElementById(p[0]), t = document.getElementById(p[1]);
+        if (f && f.value) f.value = from();
+        if (t && t.value) t.value = to();
+      });
+    }
+    shown = day;
+  }
+  setInterval(tick, 30000);
+  setTimeout(tick, 3000);
 })();
 </script>
