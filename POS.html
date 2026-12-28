@@ -2758,6 +2758,9 @@ function expandSaleItem(item, ctx) {
   if (!q || !item.name) return res;
   const nx = String(item.name).match(/^\s*(\d+)\s*x\s+(.+)$/i);
   if (nx) { q *= Number(nx[1]); item = { ...item, name: nx[2].trim() }; }
+  // "(food only)" = a deal whose drink went back to stock. It is not a flavour.
+  const foodOnly = /\s*\(food only\)\s*$/i.test(item.name);
+  if (foodOnly) item = { ...item, name: String(item.name).replace(/\s*\(food only\)\s*$/i, '') };
   const direct = findRecipeName(item.name, ctx);
   if (direct) { res.parts.push({ recipe: direct, qty: q }); return res; }
   const topStock = TOPPING_ADDONS[ingKey(item.name)];
@@ -2794,6 +2797,7 @@ function expandSaleItem(item, ctx) {
     });
 
     const addNamed = (name, count) => {
+      if (foodOnly && /drink|coke|cola|sprite|pepsi/i.test(name)) return;
       // "Small Pizza (Pan Flavour)" is only a placeholder: the flavour picked on the bill is counted above
       if (/pizza\s*\([^)]*flavou?r/i.test(name)) {
         if (flavors.length) return;
