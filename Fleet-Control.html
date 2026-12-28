@@ -38,7 +38,7 @@ button,input,select{font:inherit;color:inherit}button{border:0;background:none;c
 .seg{display:flex;background:var(--c);border:1px solid var(--line);border-radius:999px;padding:3px;position:relative}
 .seg button{height:30px;padding:0 14px;border-radius:999px;font-weight:700;color:var(--t2);position:relative;z-index:1;transition:color .25s}.seg button.on{color:#04170c}
 .seg .pill{position:absolute;top:3px;bottom:3px;border-radius:999px;background:var(--rb);transition:left .35s cubic-bezier(.3,.9,.3,1),width .35s cubic-bezier(.3,.9,.3,1)}
-select.inp,.sr{width:auto;padding:8px 14px;font-size:13px;border-radius:999px}select.inp option{background:#15161c}.sr{width:150px}
+input[type=date]{color-scheme:dark}#per{flex-wrap:wrap}select.inp,.sr{width:auto;padding:8px 14px;font-size:13px;border-radius:999px}select.inp option{background:#15161c}.sr{width:150px}
 .btn{height:36px;padding:0 14px;border-radius:999px;background:var(--c);border:1px solid var(--line);font-weight:700;font-size:13px;transition:background .2s}.btn:hover{background:var(--c2)}
 .rf{width:36px;padding:0;display:grid;place-items:center;position:relative}.rf svg{position:absolute;inset:0;transform:rotate(-90deg)}.rf circle{fill:none;stroke-width:2}
 .alerts{display:flex;flex-direction:column;gap:6px;margin-bottom:16px}
@@ -140,7 +140,8 @@ tbody tr{cursor:pointer;transition:background .15s}tbody tr:hover{background:var
 <div id="app">
  <div class="top">
   <h1 class="logo">OVEN <span>X</span> Fleet<small><i class="pulse"></i><span id="upd">Loading…</span></small></h1>
-  <div class="seg" id="per"><i class="pill"></i><button data-p="today" class="on">Today</button><button data-p="week">7 days</button><button data-p="month">Month</button></div>
+  <div class="seg" id="per"><i class="pill"></i><button data-p="today" class="on">Today</button><button data-p="week">7 days</button><button data-p="month">Month</button><button data-p="last">Last month</button><button data-p="custom">📅 Range</button></div>
+  <div id="dates" style="display:none;gap:6px;align-items:center"><input class="inp sr" type="date" id="dfrom" aria-label="From date"><span style="color:var(--t2)">to</span><input class="inp sr" type="date" id="dto" aria-label="To date"></div>
   <select class="inp" id="br" aria-label="Branch"><option value="">All branches</option><option value="MULTAN">Multan</option><option value="BWP">Bahawalpur</option></select>
   <input class="inp sr" id="q" placeholder="Search rider" aria-label="Search rider">
   <button class="btn rf" onclick="load(true)" aria-label="Refresh"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" stroke="rgba(255,255,255,.1)"/><circle id="cd" cx="18" cy="18" r="16" stroke="#3ddc84" stroke-dasharray="0 100.5" pathLength="100.5"/></svg>↻</button>
@@ -216,7 +217,18 @@ function bizDayStart(){const n=new Date(Date.now()+PK);if(n.getUTCHours()<6)n.se
 function range(p){const d=bizDayStart();
  if(p==='today')return d;
  if(p==='week')return new Date(d.getTime()-6*864e5);            // today + previous 6 business days
- const m=new Date(d.getTime()+PK);m.setUTCDate(1);m.setUTCHours(6,0,0,0);return new Date(m.getTime()-PK)} // 1st of month, 6 AM
+ if(p==='custom'&&$('dfrom').value)return at6($('dfrom').value);
+ const m=new Date(d.getTime()+PK);m.setUTCDate(1);if(p==='last')m.setUTCMonth(m.getUTCMonth()-1);m.setUTCHours(6,0,0,0);return new Date(m.getTime()-PK)} // 1st of month, 6 AM
+const at6=v=>new Date(v+'T06:00:00+05:00');
+const bizDate=t=>new Date(+new Date(t)+PK-6*36e5).toISOString().slice(0,10);
+/* end of the selected period (exclusive). The "to" date is included, so it ends 6 AM the next morning. */
+function rangeEnd(p){
+ if(p==='custom'&&$('dto').value)return new Date(at6($('dto').value).getTime()+864e5);
+ if(p==='last')return range('month');
+ return new Date(bizDayStart().getTime()+864e5)}
+const isPast=()=>rangeEnd(period)<=bizDayStart();
+const dm=v=>new Date(v+'T12:00:00+05:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:TZ});
+function periodLabel(){return period==='today'?'business day':period==='week'?'last 7 days':period==='month'?'this month':period==='last'?'last month':dm(bizDate(range(period)))+' – '+dm(bizDate(rangeEnd(period)-1))}
 
 function minsOf(o){const c=o.completed_at&&new Date(o.completed_at).getTime();const s=o.delivery_started_at?new Date(o.delivery_started_at).getTime():(o.created_at?new Date(o.created_at).getTime():null);return c&&s?Math.max(0,Math.round((c-s)/60000)):null}
 function toast(m){const e=$('toast');e.textContent=m;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),2500)}
@@ -230,7 +242,10 @@ function start(){$('gate').style.display='none';$('app').classList.add('on');mov
 function lock(){try{sessionStorage.removeItem('ovenx_admin')}catch(e){}location.reload()}
 try{if(sessionStorage.getItem('ovenx_admin')==='1')start()}catch(e){}
 function movePill(){const b=$('per').querySelector('.on'),p=$('per').querySelector('.pill');p.style.left=b.offsetLeft+'px';p.style.width=b.offsetWidth+'px'}
-$('per').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;period=b.dataset.p;[...$('per').querySelectorAll('button')].forEach(x=>x.classList.toggle('on',x===b));movePill();load(true)});
+$('per').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;period=b.dataset.p;[...$('per').querySelectorAll('button')].forEach(x=>x.classList.toggle('on',x===b));movePill();
+ if(period==='custom'&&!$('dfrom').value){const t=bizDate(Date.now());$('dfrom').value=t.slice(0,8)+'01';$('dto').value=t}
+ $('dates').style.display=period==='custom'?'flex':'none';load(true)});
+['dfrom','dto'].forEach(id=>$(id).addEventListener('change',()=>{const f=$('dfrom'),t=$('dto');if(!f.value||!t.value)return;if(f.value>t.value)(id==='dfrom'?t:f).value=$(id).value;load(true)}));
 $('br').addEventListener('change',e=>{branch=e.target.value;fFit=false;if(fmap)fmap.setView(CEN[branch]||CEN.MULTAN,12);load(true)});
 $('q').addEventListener('input',e=>{query=e.target.value.toLowerCase();renderTable()});
 
@@ -250,11 +265,11 @@ async function load(a){
  const my=++seq;                       // ignore stale responses if the user switches period quickly
  left=REFRESH;if(a)anim=true;
  try{
-  const s=range(period),iso=s.toISOString(),since=new Date(s.getTime()-2*864e5).toISOString();
-  const ordQ=t=>fetchAll(()=>sb.from(t).select('*').or(`completed_at.gte.${iso},cancelled_at.gte.${iso}`).order('created_at',{ascending:false}).order('id'));
+  const s=range(period),e=rangeEnd(period),past=isPast(),iso=s.toISOString(),end=e.toISOString(),since=new Date(s.getTime()-2*864e5).toISOString();
+  const ordQ=t=>fetchAll(()=>sb.from(t).select('*').or(`and(completed_at.gte.${iso},completed_at.lt.${end}),and(cancelled_at.gte.${iso},cancelled_at.lt.${end})`).order('created_at',{ascending:false}).order('id'));
   let archErr=null;
   const [attD,ordLive,ordArch,act]=await Promise.all([
-   fetchAll(()=>sb.from('rider_attendance').select('*').gte('punched_in',since).order('punched_in',{ascending:false}).order('id')),
+   fetchAll(()=>sb.from('rider_attendance').select('*').gte('punched_in',since).lt('punched_in',end).order('punched_in',{ascending:false}).order('id')),
    ordQ(HIST),
    ordQ(ARCHIVE).catch(e=>{archErr=e;console.warn('History table unavailable',e);return[]}),
    sb.from('kitchen_orders').select('*').in('status',['ASSIGNED','DELIVERING']).not('assigned_rider','is',null).order('created_at',{ascending:true})]);
@@ -276,20 +291,20 @@ async function load(a){
   }
   if(my!==seq)return;
   warn=archErr?' · ⚠ order history not loaded, older days may be incomplete':'';
-  build(attD.concat(extra),ordD,act.data||[],s);
-  $('upd').textContent='Updated '+tm(new Date())+' · '+dt(s)+' '+tm(s)+' → now'+warn;
+  build(attD.concat(extra),ordD,past?[]:act.data||[],s,e);
+  $('upd').textContent='Updated '+tm(new Date())+' · '+dt(s)+' '+tm(s)+' → '+(past?dt(e)+' '+tm(e):'now')+warn;
  }catch(e){if(my!==seq)return;console.error(e);$('upd').textContent='Load failed: '+e.message}
 }
-function build(att,ord,act,s){
+function build(att,ord,act,s,e){
  const idKey={},R={};hours=new Array(24).fill(0);pay={};
  const get=(k,seed)=>R[k]||(R[k]={key:k,name:seed.name||'Rider',phone:seed.phone||'',branch:normB(seed.branch),status:'off-duty',lastIn:null,lastOut:null,shifts:[],ms:0,orders:[],cancelled:[],active:[],count:0,fees:0,mins:0,valid:0,fast:0,ontime:0,late:0,cash:0,owed:0,cred:0,collected:0,settled:0,unsettled:0,kept:0,drawer:0,drawerOrders:[],early:[]});
  att.forEach(a=>{const k=normPhone(a.phone)||('id'+a.id);idKey[String(a.id)]=k;const r=get(k,a);
   if(!r.lastIn||new Date(a.punched_in)>new Date(r.lastIn)){r.lastIn=a.punched_in;r.lastOut=a.punched_out;r.status=a.status;r.name=a.name||r.name;r.branch=normB(a.branch)||r.branch}
-  const end=a.punched_out?new Date(a.punched_out):new Date();
-  if(end>=s){r.shifts.push(a);r.ms+=Math.max(0,end-Math.max(new Date(a.punched_in),s))}});
+  const end=new Date(Math.min(a.punched_out?new Date(a.punched_out):new Date(),e));
+  if(end>=s&&new Date(a.punched_in)<e){r.shifts.push(a);r.ms+=Math.max(0,end-Math.max(new Date(a.punched_in),s))}});
  const keyOf=o=>idKey[String(o.assigned_rider)]||get('id'+o.assigned_rider,{name:'Rider '+String(o.assigned_rider).slice(-4)}).key;
  ord.forEach(o=>{if(!o.assigned_rider)return;const r=R[keyOf(o)];if(!r.branch)r.branch=normB(o.branch);
-  if(o.status==='COMPLETED'&&o.completed_at&&new Date(o.completed_at)>=s){
+  if(o.status==='COMPLETED'&&o.completed_at&&new Date(o.completed_at)>=s&&new Date(o.completed_at)<e){
    const m=minsOf(o);o.mins=m;r.orders.push(o);if(o.deliver_dist_m!=null&&o.deliver_dist_m>EARLY_M)r.early.push(o);r.count++;r.fees+=o.delivery_fee||0;
    if(m!=null){r.mins+=m;r.valid++;if(m<=20)r.fast++;if(m<=40)r.ontime++;else r.late++}
    const food=(o.subtotal||0)+(o.tax||0),fee=o.delivery_fee||0,pm=o.payment_method;
@@ -297,12 +312,16 @@ function build(att,ord,act,s){
    if(!branch||r.branch===branch){hours[new Date(+new Date(o.completed_at)+PK).getUTCHours()]++;pay[pm||'cash']=(pay[pm||'cash']||0)+1}
    if(pm==='credited')r.cred+=food+fee;else r.collected+=food+fee;
    if(o.settled)r.settled++;else{r.unsettled++;if(NONCASH.includes(pm))r.owed+=fee;else r.cash+=food}
-  }else if(o.status==='CANCELLED'){const ct=o.cancelled_at||o.completed_at;if(ct&&new Date(ct)>=s)r.cancelled.push(o)}});
+  }else if(o.status==='CANCELLED'){const ct=o.cancelled_at||o.completed_at;if(ct&&new Date(ct)>=s&&new Date(ct)<e)r.cancelled.push(o)}});
  act.forEach(o=>{if(!o.assigned_rider)return;const r=R[keyOf(o)];if(!r.branch)r.branch=normB(o.branch);r.active.push(o)});
  riders=Object.values(R).filter(r=>!branch||r.branch===branch).filter(r=>r.count||r.cancelled.length||r.active.length||r.ms>0);
  active=riders.flatMap(r=>r.active.map(o=>({o,r})));
+ riders.forEach(r=>r.days=new Set(r.orders.map(o=>bizDate(o.completed_at))).size);
  drawList=riders.flatMap(r=>r.drawerOrders.map(o=>({o,r}))).sort((a,b)=>new Date(b.o.completed_at)-new Date(a.o.completed_at));
- renderAlerts();renderMoney();renderHero();renderLb();renderLive();renderHours();renderPay();renderTable();renderFees();renderMap();
+ renderAlerts();renderMoney();renderHero();renderLb();renderLive();renderHours();renderPay();renderTable();renderFees();
+ // live panel and map only make sense when the period includes today
+ [$('live'),$('fmap')].forEach(x=>x.closest('.c').style.display=isPast()?'none':'');
+ if(!isPast())renderMap();
  anim=false;if(openKey)openDr(openKey,true);
 }
 
@@ -340,7 +359,7 @@ function renderHero(){
  const activeCount = active.length;
  const mx=Math.max(1,...hours),pts=hours.map((h,i)=>`${i*(300/23)},${56-h/mx*46}`);
  $('hero').innerHTML=`
- <div class="c s4 up" style="min-height:190px"><h2>Deliveries <i>${period==='today'?'business day':period==='week'?'last 7 days':'this month'}</i></h2><div class="big num" style="display:flex; align-items:baseline; gap:8px;">
+ <div class="c s4 up" style="min-height:190px"><h2>Deliveries <i>${periodLabel()}</i></h2><div class="big num" style="display:flex; align-items:baseline; gap:8px;">
   <span class="g" data-id="n" data-to="${n}" data-f="n">0</span>
   <span class="rd" data-id="active-n" data-to="${activeCount}" data-f="n" style="font-size:24px; opacity:${activeCount > 0 ? 1 : 0};">0</span>
 </div><div class="lab">${n} completed ${activeCount > 0 ? `· <span class="rd">${activeCount} active</span>` : ''} · ${riders.filter(r=>r.status!=='off-duty').length} of ${riders.length} riders working</div>
@@ -369,7 +388,7 @@ function renderPay(){
  const segs=ks.map(k=>{const l=pay[k]/tot*L,s=`<circle cx="64" cy="64" r="${r}" stroke="${PMC[k]||'#888'}" data-d="${Math.max(0,l-3)} ${L}" stroke-dasharray="${anim?'0 '+L:Math.max(0,l-3)+' '+L}" stroke-dashoffset="${-off}" class="arc"/>`;off+=l;return s}).join('');
  $('dn').innerHTML=tot?`<svg viewBox="0 0 128 128"><circle cx="64" cy="64" r="${r}" stroke="rgba(255,255,255,.06)"/>${segs}</svg><div class="lg">${ks.sort((a,b)=>pay[b]-pay[a]).map(k=>`<div><span><i style="background:${PMC[k]||'#888'}"></i>${PMN[k]||k}</span><b class="num">${Math.round(pay[k]/tot*100)}%</b></div>`).join('')}</div>`:'<div class="empty" style="width:100%">No data yet.</div>';
 }
-const COLS=[['name','Rider'],['status','Status'],['ms','Hours',1],['count','Deliveries',1],['avg','Avg min',1],['ontimePct','On time',1],['fees','Fees',1],['cash','Cash to hand over',1],['owed','Shop owes',1],['cred','Credited',1],['cx','Cancelled',1],['early','Marked early',1]];
+const COLS=[['name','Rider'],['status','Status'],['ms','Hours',1],['count','Deliveries',1],['days','Days',1],['avg','Avg min',1],['ontimePct','On time',1],['fees','Fees',1],['cash','Cash to hand over',1],['owed','Shop owes',1],['cred','Credited',1],['cx','Cancelled',1],['early','Marked early',1]];
 function val(r,k){if(k==='avg')return r.valid?r.mins/r.valid:9999;if(k==='ontimePct')return r.valid?r.ontime/r.valid:-1;if(k==='cx')return r.cancelled.length;if(k==='early')return r.early.length;return r[k]}
 function renderTable(){
  $('thead').innerHTML=COLS.map(c=>`<th class="${c[2]?'r':''}" onclick="sortBy('${c[0]}')">${c[1]}${sortKey===c[0]?(sortDir<0?' ↓':' ↑'):''}</th>`).join('');
@@ -379,16 +398,16 @@ function renderTable(){
   <td><b>${esc(r.name)}</b><span class="sub">${esc(r.phone)} · ${r.branch==='BWP'?'Bahawalpur':'Multan'}</span></td>
   <td><i class="dot ${r.status}"></i>${r.status==='on-duty'?'On duty':r.status==='on-break'?'On break':'Off duty'}<span class="sub">In ${tm(r.lastIn)}${r.lastOut?' · Out '+tm(r.lastOut):''}</span></td>
   <td class="r num">${(r.ms/36e5).toFixed(1)}</td><td class="r num"><b>${r.count}</b>${r.active.length?`<span class="sub b">${r.active.length} active</span>`:''}</td>
-  <td class="r num">${avg??'—'}</td><td class="r num ${ot==null?'':ot>=80?'g':'rd'}">${ot==null?'—':ot+'%'}</td>
+  <td class="r num">${r.days}</td><td class="r num">${avg??'—'}</td><td class="r num ${ot==null?'':ot>=80?'g':'rd'}">${ot==null?'—':ot+'%'}</td>
   <td class="r num g">${fmt(r.fees)}</td><td class="r num o">${fmt(r.cash)}</td><td class="r num g">${fmt(r.owed)}</td>
-  <td class="r num ${r.cred?'rd':''}">${fmt(r.cred)}</td><td class="r num ${r.cancelled.length?'rd':''}">${r.cancelled.length}</td><td class="r num ${r.early.length?'rd':''}">${r.early.length?'🚩 '+r.early.length:0}</td></tr>`}).join(''):`<tr><td colspan="12" class="empty">No rider activity found.</td></tr>`;
+  <td class="r num ${r.cred?'rd':''}">${fmt(r.cred)}</td><td class="r num ${r.cancelled.length?'rd':''}">${r.cancelled.length}</td><td class="r num ${r.early.length?'rd':''}">${r.early.length?'🚩 '+r.early.length:0}</td></tr>`}).join(''):`<tr><td colspan="13" class="empty">No rider activity found.</td></tr>`;
 }
 function sortBy(k){if(sortKey===k)sortDir*=-1;else{sortKey=k;sortDir=k==='name'||k==='avg'?1:-1}renderTable()}
 
 /* money strip + delivery fee table (same rule as the POS: fee on card/bank/JazzCash bills is paid out of the drawer; on cash bills the rider keeps it) */
 function renderMoney(){
  const earned=T('collected')+T('cred'),fees=T('fees'),drw=T('drawer'),kept=T('kept'),who=riders.filter(r=>r.drawer>0).length;
- const lbl=period==='today'?'business day':period==='week'?'last 7 days':'this month';
+ const lbl=periodLabel();
  $('money').innerHTML=`
  <div class="c s3 up"><h2>Earned <i>${lbl}</i></h2><div class="big g num">${fmt(earned)}</div><div class="lab">${T('count')} delivered · food + tax + fees${T('cred')?' · incl. '+fmt(T('cred'))+' credited':''}</div></div>
  <div class="c s3 up" style="animation-delay:.05s"><h2>Delivery fees <i>given to riders</i></h2><div class="big b num">${fmt(fees)}</div><div class="lab">across ${riders.filter(r=>r.count).length} riders</div></div>
@@ -457,11 +476,16 @@ function exportCsv(){
  const line=a=>a.map(q).join(',');
  const dtm=d=>d?new Date(d).toLocaleString('en-PK',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',hour12:true,timeZone:TZ}):'';
  const out=[];
- out.push(line(['OvenX Fleet — '+period+' (from '+dtm(range(period))+') — '+(branch||'All branches')+' — exported '+dtm(new Date())]));
+ out.push(line(['OvenX Fleet — '+periodLabel()+' (from '+dtm(range(period))+') — '+(branch||'All branches')+' — exported '+dtm(new Date())]));
  out.push('');
  out.push(line(['RIDER SUMMARY']));
  out.push(line(['Rider','Phone','Branch','Status','Hours','Deliveries','Avg min','On time %','Fees','Cash to hand over','Shop owes rider','Credited','Cancelled','Fees kept (cash bills)','Fees paid from till']));
  riders.forEach(r=>out.push(line([r.name,r.phone,r.branch,r.status,(r.ms/36e5).toFixed(1),r.count,r.valid?Math.round(r.mins/r.valid):'',r.valid?Math.round(r.ontime/r.valid*100):'',r.fees,r.cash,r.owed,r.cred,r.cancelled.length,r.kept,r.drawer])));
+ out.push('');
+ const days=[...new Set(riders.flatMap(r=>r.orders.map(o=>bizDate(o.completed_at))))].sort();
+ out.push(line(['DELIVERIES BY DAY (for bonus)']));
+ out.push(line(['Rider','Branch',...days.map(dm),'Days worked','Total deliveries']));
+ riders.filter(r=>r.count).sort((a,b)=>b.count-a.count).forEach(r=>out.push(line([r.name,r.branch,...days.map(d=>r.orders.filter(o=>bizDate(o.completed_at)===d).length),r.days,r.count])));
  out.push('');
  out.push(line(['CASH GIVEN FROM TILL ('+drawList.length+')']));out.push(line(['Delivered','Rider','Order code','Payment','Fee']));drawList.slice().reverse().forEach(({o,r})=>out.push(line([dtm(o.completed_at),r.name,'DLV-'+String(o.id).slice(0,8).toUpperCase(),PMN[o.payment_method]||o.payment_method,o.delivery_fee||0])));out.push('');
  const all=riders.flatMap(r=>r.orders.map(o=>({o,r}))).sort((a,b)=>new Date(a.o.completed_at)-new Date(b.o.completed_at));
@@ -470,7 +494,7 @@ function exportCsv(){
  all.forEach(({o,r})=>{const food=(o.subtotal||0)+(o.tax||0),fee=o.delivery_fee||0;
   out.push(line(['DLV-'+String(o.id).slice(0,8).toUpperCase(),o.branch,dtm(o.created_at),dtm(o.completed_at),r.name,o.customer_name,o.phone,o.location,o.items,PMN[o.payment_method]||o.payment_method||'',food,fee,o.discount||0,food+fee,o.settled?'Yes':'No',o.mins==null?'':o.mins]))});
  out.push(line(['','','','','','','','','TOTAL',all.length+' orders',all.reduce((s,x)=>s+(x.o.subtotal||0)+(x.o.tax||0),0),all.reduce((s,x)=>s+(x.o.delivery_fee||0),0),all.reduce((s,x)=>s+(x.o.discount||0),0),all.reduce((s,x)=>s+(x.o.subtotal||0)+(x.o.tax||0)+(x.o.delivery_fee||0),0),'','']));
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+out.join('\n')],{type:'text/csv;charset=utf-8'}));a.download='ovenx-riders-orders-'+period+'.csv';a.click();
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+out.join('\n')],{type:'text/csv;charset=utf-8'}));a.download='ovenx-riders-'+bizDate(range(period))+'-to-'+bizDate(Math.min(rangeEnd(period)-1,Date.now()))+'.csv';a.click();
 }
 /* ───────── LIVE FLEET MAP ───────── */
 const LOC_TABLE='rider_locations';
