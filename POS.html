@@ -14306,7 +14306,7 @@ function grnHTML() {
     <input type="date" value="${E(_stk.gDate || '')}" onchange="_stk.gDate=this.value;stkGrnList()" style="${_stkInp}">
     <input placeholder="Filter supplier…" value="${E(_stk.gSup || '')}" oninput="_stk.gSup=this.value;stkGrnList()" style="${_stkInp}width:160px;">
     <button onclick="_stk.gDate='';_stk.gSup='';stkRender()" style="${_stkBtn('#242830', '#9aa0b0')}">Clear</button>
-    <button onclick="stkGrnNew()" style="${_stkBtn('#27ae60')}margin-left:auto;">+ New GRN</button></div>
+    <button onclick="grnLabels()" style="${_stkBtn('#242830', '#9aa0b0')}margin-left:auto;">🏷 Stickers</button><button onclick="grnScanOpen()" style="${_stkBtn('#2980b9')}">📷 Scan delivery</button><button onclick="stkGrnNew()" style="${_stkBtn('#27ae60')}">+ New GRN</button></div>
     <div id="stk-grn-list">${grnCardsHTML()}</div>`;
 }
 window._stkGrnHTML = grnHTML;
@@ -17555,5 +17555,99 @@ window.openMonthlyClosing = function () {
   }
   setInterval(tick, 30000);
   setTimeout(tick, 3000);
+})();
+</script>
+<script>
+/* OvenX: GRN sticker printing + phone scanning */
+(function () {
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const load = src => new Promise((ok, no) => { if (document.querySelector('script[src="' + src + '"]')) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); no(new Error('Could not load scanner library. Check internet.')); }; document.head.appendChild(s); });
+  const key = () => 'ovenx_grnscan_' + activeBranch;
+  const read = () => { try { return JSON.parse(localStorage.getItem(key())) || []; } catch (e) { return []; } };
+  let draft = [], cam = null, last = '', lastAt = 0, busy = false;
+  const keep = () => { try { localStorage.setItem(key(), JSON.stringify(draft)); } catch (e) {} };
+  const item = id => _stk.ing.find(i => String(i.id) === String(id));
+  const box = html => { const m = $('stk-modal'); m.onclick = e => { if (e.target === m) { stopCam(); stkCloseModal(); } }; m.innerHTML = '<div style="' + _stkCard + 'width:min(560px,95vw);max-height:92vh;overflow-y:auto;">' + html + '</div>'; m.style.display = 'flex'; };
+  const stopCam = async () => { if (cam) { const c = cam; cam = null; try { await c.stop(); } catch (e) {} } };
+
+  /* ── stickers ── */
+  window.grnLabels = function () {
+    box('<b>Print stickers</b><p style="font-size:12px;color:#9aa0b0;">Each sticker counts as the quantity shown, in the item’s own unit. Just enter how many stickers you need.</p>' +
+      _stk.ing.map(i => '<div class="lb" data-id="' + esc(i.id) + '" style="display:grid;grid-template-columns:1fr 120px 80px;gap:6px;margin-bottom:5px;align-items:center;"><span>' + esc(i.name) + ' (' + esc(i.unit) + ')</span><span style="display:flex;gap:4px;align-items:center;"><input class="lq" type="number" step="any" value="' + (/^(g|gm|gms|gram|grams|ml)$/i.test(String(i.unit).trim()) ? 1000 : 1) + '" style="' + _stkInp + 'width:100%;min-width:0;"><small>' + esc(i.unit) + '</small></span><input class="ln" type="number" placeholder="Stickers" style="' + _stkInp + '"></div>').join('') +
+      '<button onclick="stkCloseModal()" style="' + _stkBtn('#242830', '#9aa0b0') + '">Cancel</button> <button onclick="grnPrintLabels()" style="' + _stkBtn('#27ae60') + '">Print</button>');
+  };
+  window.grnPrintLabels = async function () {
+    const w = window.open('', '_blank');
+    if (!w) return showToast('Allow pop-ups to print', 'error');
+    try {
+      await load('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js');
+      let out = '';
+      document.querySelectorAll('.lb').forEach(r => {
+        const i = item(r.dataset.id), q = Number(r.querySelector('.lq').value), n = Math.min(200, parseInt(r.querySelector('.ln').value) || 0);
+        if (!i || !(q > 0)) return;
+        for (let k = 0; k < n; k++) {
+          const qr = qrcode(0, 'M');
+          qr.addData('OVX|' + i.id + '|' + q + '|' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7)); qr.make();
+          out += '<div class="s">' + qr.createSvgTag({ cellSize: 3, margin: 6, scalable: true }) + '<div><b>' + esc(i.name) + '</b><br>' + q + ' ' + esc(i.unit) + '</div></div>';
+        }
+      });
+      if (!out) { w.close(); return showToast('Enter how many stickers you need', 'error'); }
+      w.document.write('<html><head><title>Stickers</title><style>body{margin:8mm;font:12px Arial;display:flex;flex-wrap:wrap;gap:3mm}.s{width:60mm;height:30mm;display:flex;align-items:center;gap:2mm;break-inside:avoid;border:1px dashed #ccc}.s svg{width:28mm;height:28mm}</style></head><body>' + out + '</body></html>');
+      w.document.close(); w.focus(); setTimeout(() => w.print(), 400);
+    } catch (e) { w.close(); showToast(e.message, 'error'); }
+  };
+
+  /* ── scanning ── */
+  function list() {
+    const sum = {};
+    draft.forEach(d => { const s = sum[d.id] = sum[d.id] || { qty: 0, n: 0 }; s.qty += d.qty; s.n++; });
+    $('gs-list').innerHTML = Object.keys(sum).map(id => { const i = item(id) || {}; return '<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #333;"><span style="flex:1;"><b>' + esc(i.name) + '</b><br><small>' + sum[id].n + ' packs</small></span><b>' + Math.round(sum[id].qty * 1000) / 1000 + ' ' + esc(i.unit) + '</b><button onclick="grnScanUndo(\'' + esc(id) + '\')" style="' + _stkBtn('#242830', '#c0392b') + '">− 1 pack</button></div>'; }).join('') || '<p style="color:#9aa0b0;">Nothing scanned yet.</p>';
+  }
+  function onCode(text) {
+    const now = Date.now(), same = text === last && now - lastAt < 2500;
+    last = text; lastAt = now;
+    if (same) return;
+    const [tag, id, q, serial] = text.split('|');
+    if (tag !== 'OVX' || !(Number(q) > 0) || !serial) return showToast('Not an OvenX sticker', 'error');
+    const i = item(id);
+    if (!i) return showToast('Item not in this branch stock list', 'error');
+    if (draft.some(d => d.serial === serial)) return showToast('This sticker is already counted', 'error');
+    draft.push({ id, qty: Number(q), serial }); keep(); list();
+    if (navigator.vibrate) navigator.vibrate(120);
+    showToast('+' + q + ' ' + i.unit + ' ' + i.name);
+  }
+  window.grnScanOpen = async function () {
+    draft = read(); last = '';
+    box('<b>Scan delivery</b><div id="gs-cam" style="margin:8px 0;"></div><div id="gs-list"></div><div style="display:flex;gap:8px;margin-top:10px;"><button onclick="grnScanClose()" style="' + _stkBtn('#242830', '#9aa0b0') + '">Close (keeps list)</button><button onclick="grnScanDone()" style="' + _stkBtn('#27ae60') + 'margin-left:auto;">Done: save GRN</button></div>');
+    list();
+    try {
+      await load('https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js');
+      await stopCam();
+      if (!$('gs-cam')) return;
+      cam = new Html5Qrcode('gs-cam');
+      await cam.start({ facingMode: 'environment' }, { fps: 8, qrbox: 220 }, onCode, () => {});
+    } catch (e) { cam = null; showToast('Camera not started: ' + (e.message || e), 'error'); }
+  };
+  window.grnScanUndo = id => { const k = draft.map(d => String(d.id)).lastIndexOf(String(id)); if (k > -1) draft.splice(k, 1); last = ''; keep(); list(); };
+  window.grnScanClose = async () => { await stopCam(); stkCloseModal(); };
+  window.grnScanDone = async function () {
+    if (busy) return;
+    if (!draft.length) return showToast('Scan something first', 'error');
+    if (!confirm('Save GRN from ' + draft.length + ' scanned packs?')) return;
+    busy = true;
+    try {
+      await stopCam();
+      const sum = {};
+      draft.forEach(d => { sum[d.id] = (sum[d.id] || 0) + d.qty; });
+      stkGrnNew();                       // reuse the normal GRN form and save logic
+      $('stk-g-rows').innerHTML = '';
+      $('stk-g-sup').value = 'Warehouse';
+      Object.keys(sum).forEach(id => stkGrnAddRow({ ingredient_id: id, qty: Math.round(sum[id] * 1000) / 1000, unitcost: Number((item(id) || {}).costperunit) || 0, itemsupplier: 'Warehouse' }));
+      stkGrnTotal();
+      await stkGrnSave();
+      if ($('stk-modal').style.display === 'none') { draft = []; keep(); }   // cleared only after a successful save
+    } finally { busy = false; }
+  };
 })();
 </script>
