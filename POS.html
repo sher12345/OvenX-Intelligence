@@ -14410,7 +14410,14 @@ window.stkGrnPrint = function (id) {
 function monRows() {
   const m = _stk.mon || todayKey().slice(0, 7), q = (_stk.monQ || '').toLowerCase();
   const grns = _stk.grn.filter(g => (g.bizday || '').slice(0, 7) === m), ids = new Set(grns.map(g => g.id)), map = {};
+  const src = _stk.monSrc || 'all', split = { wh: 0, other: 0 }, shown = new Set();
   _stk.grnItems.filter(i => ids.has(i.grn_id)).forEach(i => {
+    // line supplier first, else the GRN's supplier; "Warehouse", "Ware House", "warehouse " all count
+    const sup = (i.itemsupplier || '').trim() || (grns.find(x => x.id === i.grn_id) || {}).supplier || '';
+    const wh = sup.toLowerCase().replace(/[^a-z]/g, '').includes('warehouse');
+    if (!q || String(i.itemname || '').toLowerCase().includes(q)) split[wh ? 'wh' : 'other'] += N(i.linetotal);
+    if (src !== 'all' && wh !== (src === 'wh')) return;
+    shown.add(i.grn_id);
     const k = i.ingredient_id || i.itemname;
     const r = map[k] = map[k] || { name: i.itemname, unit: i.unit, qty: 0, cost: 0, grns: new Set(), sups: new Set() };
     r.qty += N(i.qty); r.cost += N(i.linetotal); r.grns.add(i.grn_id);
@@ -14418,11 +14425,13 @@ function monRows() {
     if (s) r.sups.add(s);
   });
   let rows = Object.values(map); if (q) rows = rows.filter(r => r.name.toLowerCase().includes(q));
-  return { rows: rows.sort((a, b) => b.cost - a.cost), n: grns.length, m };
+  return { rows: rows.sort((a, b) => b.cost - a.cost), n: src === 'all' ? grns.length : shown.size, m, src, split };
 }
 function monInner() {
-  const { rows, n } = monRows(), tot = rows.reduce((s, r) => s + r.cost, 0);
+  const { rows, n, split } = monRows(), tot = rows.reduce((s, r) => s + r.cost, 0);
+  const all = split.wh + split.other, pct = v => all > 0 ? ' (' + Math.round(v / all * 100) + '%)' : '';
   return `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">${stat('Items received', rows.length, '#8e44ad')}${stat('Deliveries', n, '#2980b9')}${stat('Total purchases', R(tot), '#c0392b')}${stat('Top item (spend)', rows[0] ? E(rows[0].name) : '—', '#d4af37')}</div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">${stat('From warehouse' + pct(split.wh), R(split.wh), '#27ae60')}${stat('From other suppliers' + pct(split.other), R(split.other), '#e67e22')}</div>
   <div style="${_stkCard}padding:0;overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><tr>${['Item', 'Qty received', 'Unit', 'Avg cost', 'Total cost', 'Deliveries', 'Suppliers'].map(x => `<th style="${_stkTh}">${x}</th>`).join('')}</tr>
   ${rows.map(r => `<tr><td style="${_stkTd}font-weight:700;">${E(r.name)}</td><td style="${_stkTd}font-weight:800;">${F(r.qty, 3)}</td><td style="${_stkTd}color:#9aa0b0;">${E(r.unit)}</td><td style="${_stkTd}">${F(r.qty > 0 ? r.cost / r.qty : 0)}</td><td style="${_stkTd}font-weight:800;color:#c0392b;">${R(r.cost)}</td><td style="${_stkTd}">${r.grns.size}</td><td style="${_stkTd}font-size:12px;color:#9aa0b0;">${E([...r.sups].join(', '))}</td></tr>`).join('') || `<tr><td colspan="7" style="${_stkTd}text-align:center;color:#555d70;">No GRN this month.</td></tr>`}</table></div>`;
 }
@@ -14430,18 +14439,19 @@ function monHTML() {
   return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
     <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:1px;">📅 Monthly GRN Report</div>
     <input type="month" value="${_stk.mon || todayKey().slice(0, 7)}" onchange="_stk.mon=this.value;stkMonRefresh()" style="${_stkInp}">
+    <select onchange="_stk.monSrc=this.value;stkMonRefresh()" style="${_stkInp}">${[['all', 'All sources'], ['wh', 'Warehouse only'], ['other', 'Other suppliers only']].map(([v, t]) => `<option value="${v}"${(_stk.monSrc || 'all') === v ? ' selected' : ''}>${t}</option>`).join('')}</select>
     <input placeholder="Search item…" value="${E(_stk.monQ || '')}" oninput="_stk.monQ=this.value;stkMonRefresh()" style="${_stkInp}">
     <button onclick="stkMonExport()" style="${_stkBtn('#242830', '#9aa0b0')}margin-left:auto;">📊 Export</button></div><div id="stk-mon-wrap">${monInner()}</div>`;
 }
 window.stkMonRefresh = function () { const el = document.getElementById('stk-mon-wrap'); if (el) el.innerHTML = monInner(); };
 window.stkMonExport = async function () {
   if (needExcel()) return;
-  const { rows, m } = monRows(); if (!rows.length) { showToast('Nothing to export', 'error'); return; }
+  const { rows, m, src } = monRows(); if (!rows.length) { showToast('Nothing to export', 'error'); return; }
   const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Monthly GRN');
   ws.columns = ['Item', 'Qty received', 'Unit', 'Avg cost', 'Total cost', 'Deliveries', 'Suppliers'].map(h => ({ header: h, width: 18 }));
   ws.getRow(1).font = { bold: true };
   rows.forEach(r => ws.addRow([r.name, r.qty, r.unit, r.qty > 0 ? r.cost / r.qty : 0, r.cost, r.grns.size, [...r.sups].join(', ')]));
-  await dl(wb, 'ovenx_' + activeBranch + '_MonthlyGRN_' + m + '.xlsx');
+  await dl(wb, 'ovenx_' + activeBranch + '_MonthlyGRN_' + m + (src === 'all' ? '' : src === 'wh' ? '_Warehouse' : '_OtherSuppliers') + '.xlsx');
 };
 
 /* ═════════════ 4) NIGHT COUNT: window + kitchen vs POS + stock after closing ═════════════ */
