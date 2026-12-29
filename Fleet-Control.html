@@ -97,33 +97,36 @@ tbody tr{cursor:pointer;transition:background .15s}tbody tr:hover{background:var
 #fmap.fs{position:fixed!important;top:0;left:0;width:100%;height:100vh;height:100dvh;border-radius:0;z-index:150}
 .fs-anc{transform:none!important;filter:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;animation:none!important;contain:none!important;overflow:visible!important;z-index:auto!important}
 .fsb{display:block;height:36px;padding:0 14px;border:0;border-radius:10px;background:#fff;color:#111;font:700 13px system-ui,sans-serif;cursor:pointer;box-shadow:0 1px 6px rgba(0,0,0,.35)}
-.fp{position:relative;width:36px;height:36px;border-radius:50%;background:#3ddc84;border:3px solid #fff;display:grid;place-items:center;font-size:18px;box-shadow:0 3px 10px rgba(0,0,0,.5)}
+.fp{position:relative;width:28px;height:28px;border-radius:50%;background:#3ddc84;border:2px solid #fff;display:grid;place-items:center;font-size:14px;box-shadow:0 3px 10px rgba(0,0,0,.5)}
 .fp.first{background:#ffc857}.fp.stale{background:#6f6c68}.fp.idle:not(.stale){background:#6cb8ff}
 .fp.warn{background:#ff9f43}
 .fp.idle.warn:not(.stale){background:#ff9f43}
 .fp.stale{opacity:.75}
-.fp b{position:absolute;top:38px;left:50%;transform:translateX(-50%);white-space:nowrap;background:rgba(10,11,16,.88);color:#fff;font-size:11px;padding:2px 7px;border-radius:8px}
+.fp b{position:absolute;top:30px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#fff;color:#16181d;font:600 11px/18px var(--font);padding:0 7px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.fp b.up-l{top:auto;bottom:30px}
+.fp b.right-l{top:3px;left:30px;transform:none}
+.fp b.left-l{top:3px;left:auto;right:30px;transform:none}
+.fp b.hide-l{visibility:hidden}
+.fp:hover b{visibility:visible}
 .fd{
-  width:30px;
-  height:30px;
+  width:22px;
+  height:22px;
   border-radius:50% 50% 50% 0;
   background:#ff3b65;
-  border:3px solid #fff;
+  border:2px solid #fff;
   transform:rotate(-45deg);
   display:grid;
   place-items:center;
   color:#fff;
-  font-size:15px;
-  font-weight:900;
-  box-shadow:0 3px 10px rgba(0,0,0,.5);
+  font-size:10px;
+  box-shadow:0 2px 6px rgba(0,0,0,.4);
 }
 .fd span{transform:rotate(45deg)}
-.dest-tip{background:#ff3b65;color:#fff;border:2px solid #fff;border-radius:10px;font:800 12px/1.2 var(--font);padding:3px 9px;box-shadow:0 3px 10px rgba(0,0,0,.45);white-space:nowrap;max-width:none;text-align:center}
+.dest-tip{background:#fff;color:#16181d;border:0;border-left:3px solid #ff3b65;border-radius:6px;font:600 12px/1.35 var(--font);padding:5px 9px;box-shadow:0 2px 8px rgba(0,0,0,.35);white-space:normal;width:max-content;max-width:200px}
 .dest-tip::before{display:none}
 .mr{display:grid;grid-template-columns:30px 1fr auto;gap:10px;align-items:center;padding:10px 12px;border-radius:14px;background:var(--c);margin-top:8px;cursor:pointer;border-left:3px solid var(--sky)}
 .mr:first-child{border-color:var(--amb)}.mr .pos{width:26px;height:26px;border-radius:50%;background:var(--c2);display:grid;place-items:center;font-weight:800;font-size:12px}
 .mr small{display:block;color:var(--t2);font-size:12px}
-.fp.lt b{top:auto;bottom:38px}
 .ea{border-radius:16px;background:rgba(255,107,122,.10);border:1px solid rgba(255,107,122,.28);font-size:13px;animation:up .5s both}
 .ea summary{cursor:pointer;padding:10px 14px;list-style:none;display:flex;align-items:center;gap:6px}
 .ea summary::-webkit-details-marker{display:none}
@@ -645,6 +648,17 @@ function addFsControl(){
  c.addTo(fmap);
 }
 
+/* move each name to a free side of its marker; hide it if every side is taken (hover shows it) */
+function layoutLabels(){
+ const marks=[...document.querySelectorAll('#fmap .fp')];
+ const taken=[...document.querySelectorAll('#fmap .fp,#fmap .fd')].map(e=>e.getBoundingClientRect());
+ const hit=a=>taken.some(b=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top);
+ marks.forEach(m=>{const b=m.querySelector('b');if(!b)return;
+  const ok=['','up-l','right-l','left-l'].some(c=>{b.className=c;const r=b.getBoundingClientRect();if(hit(r))return false;taken.push(r);return true});
+  if(!ok)b.className='hide-l';
+ });
+}
+
 function fitMap(){
  const pts=fPts.filter(p=>p&&Number.isFinite(+p[0])&&Number.isFinite(+p[1]));
  if(fmap&&pts.length)fmap.fitBounds(pts,{padding:[40,40],maxZoom:16})}
@@ -660,6 +674,7 @@ async function renderMap(){
   if(!fmap){fmap=L.map('fmap').setView(CEN[branch]||CEN.MULTAN,12);
    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(fmap);
    addFsControl();
+   fmap.on('moveend resize',layoutLabels);
    setTimeout(()=>fmap.invalidateSize(),200)}
   const go=active.filter(x=>x.o.status==='DELIVERING');
   const keep=new Set(go.map(x=>String(x.o.id)));
@@ -750,8 +765,8 @@ rows.forEach((x,i)=>{
     const ic=L.divIcon({
       className:'',
       html:'<div class="fd"><span>●</span></div>',
-      iconSize:[30,30],
-      iconAnchor:[5,25]
+      iconSize:[22,22],
+      iconAnchor:[11,27]
     });
 
     const dlabel=esc(shortAddr(x.o.location));
@@ -761,7 +776,7 @@ rows.forEach((x,i)=>{
       fDm[x.id].setTooltipContent(dlabel);
     }else{
       fDm[x.id]=L.marker(x.dest,{icon:ic,zIndexOffset:-100})
-        .bindTooltip(dlabel,{permanent:true,direction:'top',offset:[10,-26],className:'dest-tip'})
+        .bindTooltip(dlabel,{direction:'top',offset:[0,-26],className:'dest-tip'})
         .addTo(fmap);
     }
   }
@@ -774,14 +789,14 @@ rows.forEach((x,i)=>{
       x.lv==='warn'?'warn':i===0?'first':'';
 
     const label=x.lv==='off'
-      ?esc(x.r.name)+' · last seen '+fmtAge(ageS(x.loc))+' ago'
+      ?esc(x.r.name)+' · '+fmtAge(ageS(x.loc))+' ago'
       :esc(x.r.name)+(x.mins!=null?' · '+x.mins+'m':'');
 
     const ic=L.divIcon({
       className:'',
-      html:`<div class="fp ${cls} ${i%2?'lt':''}">🛵<b>${label}</b></div>`,
-      iconSize:[36,36],
-      iconAnchor:[18,18]
+      html:`<div class="fp ${cls}">🛵<b>${label}</b></div>`,
+      iconSize:[28,28],
+      iconAnchor:[14,14]
     });
 
     if(fMk[x.id]){
@@ -798,7 +813,7 @@ rows.forEach((x,i)=>{
       }else{
         fTr[x.id]=L.polyline(x.trace,{
           color:'#00c853',
-          weight:6,
+          weight:4,
           opacity:.95,
           lineCap:'round',
           lineJoin:'round'
@@ -809,8 +824,8 @@ rows.forEach((x,i)=>{
     // ROAD ROUTE AHEAD: rider's current position to customer.
     if(x.road&&x.road.length>1){
       const col=x.lv==='off'?'#ff6d00':x.lv==='warn'?'#ff1f8e':'#0057ff';
-      const st={color:col,weight:7,opacity:1,lineCap:'round',lineJoin:'round'};
-      const cs={color:'#ffffff',weight:11,opacity:.95,lineCap:'round',lineJoin:'round'};
+      const st={color:col,weight:5,opacity:1,lineCap:'round',lineJoin:'round'};
+      const cs={color:'#ffffff',weight:8,opacity:.95,lineCap:'round',lineJoin:'round'};
       if(fRt[x.id]){
         fRc[x.id].setLatLngs(x.road);
         fRt[x.id].setLatLngs(x.road);
@@ -831,10 +846,11 @@ rows.forEach((x,i)=>{
   Object.keys(fIdle).forEach(k=>{if(!idleKeep.has(k)){fmap.removeLayer(fIdle[k]);delete fIdle[k]}});
   idle.forEach(x=>{const p=[x.loc.lat,x.loc.lng];fPts.push(p);
    const cls=x.lv==='off'?'stale':x.lv==='warn'?'warn':'';
-   const label=esc(x.r.name)+(x.lv==='off'?' · last seen '+fmtAge(ageS(x.loc))+' ago':' · idle');
-   const ic=L.divIcon({className:'',html:`<div class="fp idle ${cls} lt">🛵<b>${label}</b></div>`,iconSize:[36,36],iconAnchor:[18,18]});
+   const label=esc(x.r.name)+(x.lv==='off'?' · '+fmtAge(ageS(x.loc))+' ago':'');
+   const ic=L.divIcon({className:'',html:`<div class="fp idle ${cls}">🛵<b>${label}</b></div>`,iconSize:[28,28],iconAnchor:[14,14]});
    if(fIdle[x.r.key]){fIdle[x.r.key].setLatLng(p);fIdle[x.r.key].setIcon(ic)}else fIdle[x.r.key]=L.marker(p,{icon:ic,zIndexOffset:300}).addTo(fmap)});
 
+  setTimeout(layoutLabels,0);
   if(!fFit){if(fPts.length){fFit=true;fitMap()}else fmap.setView(CEN[branch]||CEN.MULTAN,12)}
 
   const sub=x=>!x.loc?' · no GPS received yet':x.lv==='off'?' · last seen '+fmtAge(ageS(x.loc))+' ago':x.lv==='warn'?' · GPS '+fmtAge(ageS(x.loc))+' old':'';
