@@ -97,6 +97,7 @@ tbody tr{cursor:pointer;transition:background .15s}tbody tr:hover{background:var
 #fmap.fs{position:fixed!important;top:0;left:0;width:100%;height:100vh;height:100dvh;border-radius:0;z-index:150}
 .fs-anc{transform:none!important;filter:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;animation:none!important;contain:none!important;overflow:visible!important;z-index:auto!important}
 .fsb{display:block;height:36px;padding:0 14px;border:0;border-radius:10px;background:#fff;color:#111;font:700 13px system-ui,sans-serif;cursor:pointer;box-shadow:0 1px 6px rgba(0,0,0,.35)}
+#fmap:not(.fs) .fitb{display:none}
 .fp{position:relative;width:28px;height:28px;border-radius:50%;background:#3ddc84;border:2px solid #fff;display:grid;place-items:center;font-size:14px;box-shadow:0 3px 10px rgba(0,0,0,.5)}
 .fp.first{background:#ffc857}.fp.stale{background:#6f6c68}.fp.idle:not(.stale){background:#6cb8ff}
 .fp.warn{background:#ff9f43}
@@ -646,6 +647,11 @@ function addFsControl(){
  c.onAdd=()=>{const b=L.DomUtil.create('button','fsb');b.type='button';b.textContent='⛶ Full screen';
   L.DomEvent.disableClickPropagation(b);L.DomEvent.on(b,'click',toggleFs);fsBtn=b;return b};
  c.addTo(fmap);
+ // same "Fit all riders" as under the map, shown only in full screen
+ const f=L.control({position:'topright'});
+ f.onAdd=()=>{const b=L.DomUtil.create('button','fsb fitb');b.type='button';b.textContent='Fit all riders';
+  L.DomEvent.disableClickPropagation(b);L.DomEvent.on(b,'click',fitMap);return b};
+ f.addTo(fmap);
 }
 
 /* move each name to a free side of its marker; hide it if every side is taken (hover shows it) */
