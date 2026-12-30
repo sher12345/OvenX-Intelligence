@@ -874,7 +874,9 @@ const dealsData = [
   {n:"04 PIZZA DEAL",d:"1 Large Extreme Pizza + 1L Drink",p:2149},
   {n:"New Year Premium",d:"1 Large Premium Pizza",p:1449},
   {n:"New Year Crust",d:"1 Large Crust Pizza",p:1499},
-  {n:"New Year Extreme",d:"1 Large Extreme Pizza",p:1799},
+  {n:"New Year Extreme",d:"1 Large Extreme Pizza",p:1899},
+  {n:"New Year Pan",d:"1 Large Pan Pizza",p:1299},
+  {n:"New Year Double Extreme",d:"2 Medium Extreme Pizzas + 1L Drink",p:2899},
   {n:"Extreme Buddy",d:"1 Med Extreme Pizza + 1L Drink",p:1649},
   {n:"Family Feast",d:"2 Med Pizzas + 2 Zingers + 1L + 6 Wings",p:2499},
   {n:"Solo Inferno",d:"1x Small Pizza + 1x Buddy Drink + 2 Wings",p:699},
@@ -895,6 +897,11 @@ const dealFlavorMap = {
   '02 PIZZA DEAL':   ['BBQ Pizza','Creamy Dreamy','OvenX Special Premium','Bonfire Pizza'],
   '03 PIZZA DEAL':   ['Kabab Crust','Crown Crust','Cheese Crust'],
   '04 PIZZA DEAL':   ['Extreme Peri Peri','Extreme Flaming Kabab','Crispy Extreme'],
+  'New Year Premium': ['BBQ Pizza','Creamy Dreamy','OvenX Special Premium','Bonfire Pizza'],
+  'New Year Crust':   ['Kabab Crust','Crown Crust','Cheese Crust','Crusti Thin'],
+  'New Year Extreme': ['Extreme Peri Peri','Extreme Flaming Kabab','Crispy Extreme'],
+  'New Year Pan':     ['Chicken Tikka','Chicken Fajita','Chicken Supreme','Cheese Lover','Veg Lover','Sicilian Pizza'],
+  'New Year Double Extreme': ['Extreme Peri Peri','Extreme Flaming Kabab','Crispy Extreme'],
   // Custom deals
   'Solo Inferno':    ['Chicken Tikka','Chicken Fajita','Chicken Supreme','Cheese Lover','Veg Lover','Sicilian Pizza'],
   'The Roll Out':    ['Zingeratha Roll','Paratha Roll','Malai Roll','Behari Roll','Peri Peri Wrap','Crunch Wrap'],
@@ -902,10 +909,11 @@ const dealFlavorMap = {
 };
 const dealConfig = {
   'Family Feast': 2,
+  'New Year Double Extreme': 2,
   'The Roll Out': 2,
 };
 
-const CORE_DEALS=['01 PIZZA DEAL','02 PIZZA DEAL','03 PIZZA DEAL','04 PIZZA DEAL','Extreme Buddy','Family Feast','New Year Premium','New Year Crust','New Year Extreme'];
+const CORE_DEALS=['01 PIZZA DEAL','02 PIZZA DEAL','03 PIZZA DEAL','04 PIZZA DEAL','Extreme Buddy','Family Feast','New Year Premium','New Year Crust','New Year Extreme','New Year Pan','New Year Double Extreme'];
 let _ov={}, _dbDeals=null;
 
 async function loadMenuOverrides(branch){
