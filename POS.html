@@ -1928,6 +1928,8 @@ const dealsData=[
   {n:"New Year Premium",d:"1 Large Premium Pizza",p:1449},
   {n:"New Year Crust",d:"1 Large Crust Pizza",p:1499},
   {n:"New Year Extreme",d:"1 Large Extreme Pizza",p:1899},
+  {n:"New Year Pan",d:"1 Large Pan Pizza",p:1299},
+  {n:"New Year Double Extreme",d:"2 Medium Extreme Pizzas + 1L Drink",p:2899},
   // Hardcoded Combos to guarantee they appear
   {n:"Combo 1",d:"Classic Zinger Burger, Platter",p:920},
   {n:"Combo 2",d:"Khameera Sandwich, Platter",p:1059},
@@ -1947,6 +1949,8 @@ const dealFlavorMap = {
   'New Year Premium': ['BBQ Pizza','Creamy Dreamy','OvenX Special Premium','Bonfire Pizza'],
   'New Year Crust':   ['Kabab Crust','Crown Crust','Cheese Crust','Crusti Thin'],
   'New Year Extreme': ['Extreme Peri Peri','Extreme Flaming Kabab','Crispy Extreme'],
+  'New Year Pan':     ['Chicken Tikka','Chicken Fajita','Chicken Supreme','Cheese Lover','Veg Lover','Sicilian Pizza'],
+  'New Year Double Extreme': ['Extreme Peri Peri','Extreme Flaming Kabab','Crispy Extreme'],
   '11:11 Deal':      ['Chicken Tikka','Chicken Fajita','Chicken Supreme','Cheese Lover','Veg Lover','Sicilian Pizza'],
   // Custom deals
   '12:12 Deal':      ['Chicken Tikka','Chicken Fajita','Chicken Supreme','Cheese Lover','Veg Lover','Sicilian Pizza'],
@@ -2619,6 +2623,8 @@ const DEAL_RECIPES = {
   'New Year Premium': { pizzas: { count: 1, size: 'L' }, drink: 0 },
   'New Year Crust':   { pizzas: { count: 1, size: 'L' }, drink: 0 },
   'New Year Extreme': { pizzas: { count: 1, size: 'L' }, drink: 0 },
+  'New Year Pan':     { pizzas: { count: 1, size: 'L' }, drink: 0 },
+  'New Year Double Extreme': { pizzas: { count: 2, size: 'M' }, drink: 1 },
   '11:11 Deal':    { pizzas: { count: 1, size: 'L' }, drink: 0 },
   'Combo 1':       { extras: [['Zinger Burger', 1]] },
   'Combo 2':       { extras: [['Khameera Sandwich', 1]] },
@@ -4934,6 +4940,7 @@ function openDealFlavorModal(deal, flavors) {
     'Family Feast': 2,
     'The Roll Out': 2,
     'Double Crunch': 2,
+    'New Year Double Extreme': 2,
   }[deal.n] || 1;
 
   const selectedFlavors = [];
@@ -4975,6 +4982,8 @@ function openDealFlavorModal(deal, flavors) {
   });
 
   document.getElementById('size-confirm-btn').onclick = () => {
+    // one flavour tapped = both pizzas the same
+    if (deal.n === 'New Year Double Extreme' && selectedFlavors.length === 1) selectedFlavors.push(selectedFlavors[0]);
     if (selectedFlavors.length < pickCount) {
       showToast(`Please select ${pickCount} flavor${pickCount>1?'s':''}`, 'error'); return;
     }
