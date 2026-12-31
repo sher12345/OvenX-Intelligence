@@ -2262,11 +2262,7 @@ background:var(--char);color:var(--flour);font-family:var(--body);font-size:1.05
         <div class="kitchen-header">
             <div style="display:flex; align-items:center; gap:15px; flex-wrap:wrap;">
                 <h2 style="margin:0; color:var(--red); font-weight:700;">LIVE KITCHEN</h2>
-                <div class="kbranch-tabs">
-                    <button class="kbranch-tab active-all" id="kb-ALL" onclick="setKBranchFilter('ALL')">ALL BRANCHES</button>
-                    <button class="kbranch-tab" id="kb-MULTAN" onclick="setKBranchFilter('MULTAN')">🍕 MULTAN</button>
-                    <button class="kbranch-tab" id="kb-BWP" onclick="setKBranchFilter('BWP')">🥩 BWP</button>
-                </div>
+                <span class="kbranch-tab" id="kitchen-branch-label" style="cursor:default;"></span>
             </div>
             <div style="display:flex; gap:10px;">
                 <button class="header-back-btn btn-3d" style="background:var(--wa-green);" onclick="downloadCustomerData()">CUSTOMERS 📥</button>
@@ -2275,7 +2271,7 @@ background:var(--char);color:var(--flour);font-family:var(--body);font-size:1.05
                 <button class="header-back-btn btn-3d" style="background:#444;" onclick="openManualOrderModal()">MANUAL ORDER ➕</button>
                 <button class="header-back-btn btn-3d" style="background:#7c3aed;" onclick="openStampFix()">🎟️ FIX STAMPS</button>
                 <button id="fuel-price-btn" class="header-back-btn btn-3d" style="background:#fd7e14;" onclick="openFuelPricePrompt()">⛽ Set Fuel Price</button>
-                <button class="header-back-btn btn-3d" style="background:#8b0000;" onclick="adminToggleAllBranches()">🔒 CLOSE/OPEN ALL BRANCHES</button>
+                <button class="header-back-btn btn-3d" style="background:#8b0000;" id="kitchen-close-btn" onclick="adminToggleBranchClosed(kitchenBranchFilter)">🔒 CLOSE/OPEN BRANCH</button>
                 <button class="header-back-btn btn-3d" onclick="closeKitchenPanel()">EXIT</button>
             </div>
         </div>
@@ -2921,7 +2917,7 @@ riderPhones: {
         manualBranchPick = true;
         showBranchCards(null);
     }
-    let kitchenBranchFilter = 'ALL';
+    let kitchenBranchFilter = null;   // branch of the kitchen panel; fixed when the panel opens
 
     // ── Branch selector functions ──
     function haversineKm(lat1,lng1,lat2,lng2){const R=6371,t=x=>x*Math.PI/180;const a=Math.sin(t(lat2-lat1)/2)**2+Math.cos(t(lat1))*Math.cos(t(lat2))*Math.sin(t(lng2-lng1)/2)**2;return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));}
@@ -2978,21 +2974,34 @@ riderPhones: {
     return fuelPrice / FUEL_MILEAGE_KM_PER_LITER;
 }
 
-    async function loadFuelPriceSetting() {
-        if (!sb) return;
+    // Each branch has its own key (fuel_price_MULTAN / fuel_price_BWP). Until a branch saves
+    // its own price it keeps using the old shared 'fuel_price' value.
+    async function fetchFuelPrice(branchId) {
+        if (!sb) return null;
         try {
-            const { data } = await sb.from('app_settings').select('value').eq('key', 'fuel_price').single();
-            if (data && data.value) {
-                currentFuelPrice = parseFloat(data.value);
-                PRICE_PER_KM = computeRatePerKm(currentFuelPrice);
-            } else {
-                currentFuelPrice = null;
-                PRICE_PER_KM = DEFAULT_PRICE_PER_KM;
-            }
-        } catch (e) {
-            currentFuelPrice = null;
-            PRICE_PER_KM = DEFAULT_PRICE_PER_KM;
-        }
+            const key = 'fuel_price_' + branchId;
+            const { data, error } = await sb.from('app_settings').select('key,value').in('key', [key, 'fuel_price']);
+            if (error) throw error;
+            const row = data.find(r => r.key === key) || data.find(r => r.key === 'fuel_price');
+            const price = row ? parseFloat(row.value) : NaN;
+            return price > 0 ? price : null;
+        } catch (e) { return null; }
+    }
+
+    function fuelBranchId() {
+        const panel = document.getElementById('kitchen-panel-overlay');
+        if (panel && panel.style.display === 'flex') return kitchenBranchFilter;
+        return (activeBranch || BRANCH_CONFIG.MULTAN).id;
+    }
+
+    function fmtRate(rate) { return Math.round(rate * 100) / 100; }
+
+    async function loadFuelPriceSetting() {
+        const branchId = fuelBranchId();
+        const price = await fetchFuelPrice(branchId);
+        if (branchId !== fuelBranchId()) return;   // branch changed while loading
+        currentFuelPrice = price;
+        PRICE_PER_KM = price ? computeRatePerKm(price) : DEFAULT_PRICE_PER_KM;
         updateFuelPriceBadge();
         updateCalcRateLabel();
     }
@@ -3001,7 +3010,7 @@ riderPhones: {
         const btn = document.getElementById('fuel-price-btn');
         if (!btn) return;
         if (currentFuelPrice !== null) {
-            btn.innerHTML = `⛽ Fuel Rs ${currentFuelPrice}/L → Rs ${PRICE_PER_KM}/km`;
+            btn.innerHTML = `⛽ Fuel Rs ${currentFuelPrice}/L → Rs ${fmtRate(PRICE_PER_KM)}/km`;
             btn.style.background = '#16a34a';
         } else {
             btn.innerHTML = `⛽ Set Fuel Price (default Rs ${DEFAULT_PRICE_PER_KM}/km)`;
@@ -3011,41 +3020,34 @@ riderPhones: {
 
     function updateCalcRateLabel() {
         const el = document.getElementById('calc-rate-per-km');
-        if (el) el.innerText = 'Rs. ' + PRICE_PER_KM + '/km';
+        if (el) el.innerText = 'Rs. ' + fmtRate(PRICE_PER_KM) + '/km';
     }
 
     async function openFuelPricePrompt() {
         playClick('pop');
+        const branchId = kitchenBranchFilter;
+        const key = 'fuel_price_' + branchId;
+        const branchName = BRANCH_CONFIG[branchId].name;
         const input = await askText(
-            "⛽ Enter today's fuel price (Rs/Liter):\n\nDelivery rate = fuel price ÷ " + FUEL_MILEAGE_KM_PER_LITER + " km/L, rounded.\n\nLeave blank + OK to reset to default Rs " + DEFAULT_PRICE_PER_KM + "/km.",
+            "⛽ " + branchName + ": enter today's fuel price (Rs/Liter):\n\nDelivery rate = fuel price ÷ " + FUEL_MILEAGE_KM_PER_LITER + " km/L.\n\nLeave blank + OK to reset to default Rs " + DEFAULT_PRICE_PER_KM + "/km.",
             currentFuelPrice !== null ? currentFuelPrice : ''
         );
         if (input === null) return;
         if (!sb) { alert("No database connection."); return; }
 
-        if (input.trim() === '') {
-            await sb.from('app_settings').upsert([{ key: 'fuel_price', value: '' }], { onConflict: 'key' });
-            currentFuelPrice = null;
-            PRICE_PER_KM = DEFAULT_PRICE_PER_KM;
-            updateFuelPriceBadge();
-            updateCalcRateLabel();
-            playClick('thud');
-            alert(`Reset to default Rs ${DEFAULT_PRICE_PER_KM}/km.`);
-            return;
-        }
-
+        const reset = input.trim() === '';
         const fuelPrice = parseFloat(input);
-        if (isNaN(fuelPrice) || fuelPrice <= 0) { alert("Please enter a valid number."); return; }
+        if (!reset && (isNaN(fuelPrice) || fuelPrice <= 0)) { alert("Please enter a valid number."); return; }
 
-        const newRate = computeRatePerKm(fuelPrice);
-        await sb.from('app_settings').upsert([{ key: 'fuel_price', value: String(fuelPrice) }], { onConflict: 'key' });
+        // A blank value is stored on purpose: it means "default rate" for this branch only
+        const { error } = await sb.from('app_settings').upsert([{ key, value: reset ? '' : String(fuelPrice) }], { onConflict: 'key' });
+        if (error) { alert("Could not save: " + error.message); return; }
 
-        currentFuelPrice = fuelPrice;
-        PRICE_PER_KM = newRate;
-        updateFuelPriceBadge();
-        updateCalcRateLabel();
+        await loadFuelPriceSetting();
         playClick('thud');
-        alert(`✅ Fuel price set to Rs ${fuelPrice}/L\nDelivery rate updated: Rs ${newRate}/km (round trip counted automatically).`);
+        alert(reset
+            ? `${branchName}: reset to default Rs ${DEFAULT_PRICE_PER_KM}/km.`
+            : `✅ ${branchName} fuel price set to Rs ${fuelPrice}/L\nDelivery rate: Rs ${fmtRate(computeRatePerKm(fuelPrice))}/km (round trip counted automatically).`);
     }
 
 
@@ -3155,6 +3157,7 @@ riderPhones: {
         localStorage.setItem('ovenx_branch', id);
         // Update OVENX_COORDS to active branch (used by delivery calc)
         OVENX_COORDS = { lat: b.lat, lng: b.lng };
+        loadFuelPriceSetting();
         // Update UI labels
         document.getElementById('branch-pill-text').textContent = b.name.toUpperCase();
         if (document.getElementById('header-branch-badge')) document.getElementById('header-branch-badge').textContent = b.name.toUpperCase();
@@ -3222,18 +3225,6 @@ function validateScannedTable() {
         document.querySelectorAll('.near-tag').forEach(t => t.style.display = 'none');
         setTimeout(() => initBranchSelector(), 400);
     }
-
-    function setKBranchFilter(f) {
-        kitchenBranchFilter = f;
-        document.querySelectorAll('.kbranch-tab').forEach(t => {
-            t.className = 'kbranch-tab';
-        });
-        if (f === 'ALL') document.getElementById('kb-ALL').classList.add('active-all');
-        else if (f === 'MULTAN') document.getElementById('kb-MULTAN').classList.add('active-multan');
-        else if (f === 'BWP') document.getElementById('kb-BWP').classList.add('active-bwp');
-        renderKitchenOrders();
-    }
-    
 
     // ==========================================
     // EXISTING OVEN X CODE (PRESERVED)
@@ -3817,6 +3808,7 @@ let allAdminReviews = [];
 async function openAdminReviews() {
     playClick('pop');
     document.getElementById('admin-reviews-overlay').style.display = 'flex';
+    lockBranchSelect('rev-filter-branch', 'ALL');
     setScrollLock(true);
     document.getElementById('admin-reviews-list').innerHTML = '<p style="text-align:center; padding:30px; color:#999;">Loading reviews...</p>';
     
@@ -5272,6 +5264,7 @@ function resetCalcErrorState() {
 
         const usedDistance = roadDistance || (straightDistance * 1.4);
         const roundTrip = usedDistance * 2;
+        await loadFuelPriceSetting();   // latest rate for this branch
         const cost = Math.ceil(roundTrip * PRICE_PER_KM);
 
         currentCalcData = {
@@ -5668,7 +5661,7 @@ async function clearDeliveriesWithPassword() {
 
 async function loadDeliveryHistory() {
     if (!sb) return;
-    const branch = activeBranch || BRANCH_CONFIG.MULTAN;
+    const branch = BRANCH_CONFIG[kitchenBranchFilter];
     
     const { data, error } = await sb.from('delivery_calculations')
         .select('*')
@@ -5711,7 +5704,7 @@ async function loadDeliveryHistory() {
                 </div>
                 <div class="meta-row">
                     <span>Round: ${calc.distance_round_trip.toFixed(2)} km</span>
-                    <span>Rate: Rs 16/km</span>
+                    <span>Rate: ≈ Rs ${(calc.cost / calc.distance_round_trip || 0).toFixed(1)}/km</span>
                 </div>
             </div>
         `;
@@ -5721,7 +5714,7 @@ async function loadDeliveryHistory() {
     async function clearDeliveryHistory() {
     if (!confirm("Clear all delivery calculation history?")) return;
     if (!sb) return;
-    const branch = activeBranch || BRANCH_CONFIG.MULTAN;
+    const branch = BRANCH_CONFIG[kitchenBranchFilter];
     
     const { error } = await sb.from('delivery_calculations')
         .delete()
@@ -5739,7 +5732,24 @@ async function loadDeliveryHistory() {
         window.open(url, '_blank');
     }
 
+    function updateKitchenCloseBtn() {
+        const btn = document.getElementById('kitchen-close-btn');
+        if (!btn || !kitchenBranchFilter) return;
+        const name = BRANCH_CONFIG[kitchenBranchFilter].name.toUpperCase();
+        btn.textContent = getBranchOpenStatus(kitchenBranchFilter) ? '🔒 CLOSE ' + name : '🔓 OPEN ' + name;
+    }
+
     function openKitchenPanel() { 
+        const br = activeBranch || BRANCH_CONFIG.MULTAN;
+        kitchenBranchFilter = br.id;
+        const label = document.getElementById('kitchen-branch-label');
+        label.textContent = (br.id === 'BWP' ? '🥩 ' : '🍕 ') + br.name.toUpperCase();
+        label.className = 'kbranch-tab active-' + br.id.toLowerCase();
+        document.getElementById('audit-result-box').style.display = 'none';
+        document.getElementById('kitchen-orders-list').innerHTML = '';
+        if (currentKitchenFilter === 'CALC_HISTORY') loadDeliveryHistory();
+        updateKitchenCloseBtn();
+        loadBranchOpenStatus().then(updateKitchenCloseBtn);
         document.getElementById('kitchen-panel-overlay').style.display = 'flex'; 
         renderKitchenOrders(); 
         if(!kitchenInterval) kitchenInterval = setInterval(renderKitchenOrders, 10000); 
@@ -6493,30 +6503,15 @@ function sendToCC(orderId, itemsB64, location, subtotal, deliveryFee, createdAt,
         if (pass !== "7530") { if (pass !== null) alert("Wrong code!"); return; }
         const currentlyOpen = getBranchOpenStatus(branchId);
         if (!sb) return;
-        await sb.from('app_settings').upsert(
+        const { error } = await sb.from('app_settings').upsert(
             [{ key: 'branch_closed_' + branchId, value: currentlyOpen ? 'true' : 'false' }],
             { onConflict: 'key' }
         );
+        if (error) { alert("Could not save: " + error.message); return; }
         BRANCH_OPEN_OVERRIDE[branchId] = !currentlyOpen;
         updateBranchStatusBadges();
+        updateKitchenCloseBtn();
         alert(`${branchId} is now ${currentlyOpen ? 'CLOSED' : 'OPEN'}.`);
-    }
-
-    async function adminToggleAllBranches() {
-        const pass = await askText("Enter code to open/close this branch:", '', true);
-        if (pass !== "7530") { if (pass !== null) alert("Wrong code!"); return; }
-        if (!sb) return;
-        // If ANY branch is open, close all; if all are closed, open all
-        const anyOpen = getBranchOpenStatus('MULTAN') || getBranchOpenStatus('BWP');
-        const newValue = anyOpen ? 'true' : 'false';
-        await sb.from('app_settings').upsert(
-            ['MULTAN','BWP'].map(b => ({ key: 'branch_closed_' + b, value: newValue })),
-            { onConflict: 'key' }
-        );
-        BRANCH_OPEN_OVERRIDE.MULTAN = !anyOpen;
-        BRANCH_OPEN_OVERRIDE.BWP = !anyOpen;
-        updateBranchStatusBadges();
-        alert(`ALL branches are now ${anyOpen ? 'CLOSED' : 'OPEN'}.`);
     }
 
     let _riderPhoneById = {};
@@ -6650,7 +6645,7 @@ async function renderKitchenOrders(){
     let query = sb.from('kitchen_orders').select('*').neq('status', 'PENDING')
       .order('created_at', { ascending: false }).limit(150);
     if (currentKitchenFilter === 'DELIVERY') query = query.eq('type', 'Delivery');
-    if (kitchenBranchFilter !== 'ALL') query = query.eq('branch', kitchenBranchFilter);
+    query = kitchenBranchFilter === 'MULTAN' ? query.or('branch.eq.MULTAN,branch.is.null') : query.eq('branch', kitchenBranchFilter);
 
     const [{ data: orders }, cardMap] = await Promise.all([query, fetchCardMap()]);
     if (!orders) return;                       // network error: keep what's on screen
@@ -6885,8 +6880,18 @@ function closeCardEntry() {
 async function openCardRecords() {
     playClick('pop');
     document.getElementById('card-records-overlay').style.display = 'flex';
+    lockBranchSelect('cr-branch', 'all');
     document.getElementById('card-records-list').innerHTML = '<p style="text-align:center;padding:30px;color:#999;">Loading...</p>';
     await loadCardRecords();
+}
+
+// Opened from a kitchen panel: show that branch only. Opened elsewhere: free choice.
+function lockBranchSelect(selectId, allValue) {
+    const sel = document.getElementById(selectId);
+    const inKitchen = document.getElementById('kitchen-panel-overlay').style.display === 'flex';
+    if (inKitchen) sel.value = kitchenBranchFilter;
+    else if (sel.disabled) sel.value = allValue;
+    sel.disabled = inKitchen;
 }
 
 function closeCardRecords() {
@@ -7284,7 +7289,7 @@ function markKitchenPrinted(id) {
     function renderAuditUI(orders) {
     const div = document.getElementById('rider-audit-selection'); 
     div.innerHTML = "";
-    const branchForAudit = kitchenBranchFilter !== 'ALL' ? (BRANCH_CONFIG[kitchenBranchFilter] || BRANCH_CONFIG.MULTAN) : (activeBranch || BRANCH_CONFIG.MULTAN);
+    const branchForAudit = BRANCH_CONFIG[kitchenBranchFilter] || BRANCH_CONFIG.MULTAN;
     branchForAudit.riders.forEach(r => {
         const b = document.createElement('button'); 
         b.className = "rider-btn"; 
@@ -8524,6 +8529,7 @@ function addFromAR(){
         
         sb.channel('kitchen-dashboard')
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'kitchen_orders' }, (payload) => {
+            if (!kitchenBranchFilter || (payload.new?.branch || 'MULTAN') !== kitchenBranchFilter) return;
             const incomingOrderType = payload.new?.type || '';
 
 if (incomingOrderType === 'Delivery') {
@@ -9633,6 +9639,18 @@ if (savedOrderId) initCustomerTracking(savedOrderId, null);
     // ── LANDING PAGE LOGIC ──
 function initLandingPage() {
     const params = new URLSearchParams(window.location.search);
+    // ?kitchen=MULTAN / ?kitchen=BWP → straight to that branch's kitchen login
+    const kitchen = BRANCH_CONFIG[(params.get('kitchen') || '').toUpperCase()];
+    if (kitchen) {
+        activeBranch = kitchen;
+        OVENX_COORDS = { lat: kitchen.lat, lng: kitchen.lng };
+        document.getElementById('man-branch-tag').textContent = kitchen.name.toUpperCase();
+        document.getElementById('calc-branch-label').textContent = 'From: OvenX ' + kitchen.name + ' Kitchen';
+        applyAdminOverrides();
+        loadCustomItemsIntoMenu();
+        openAdminLogin();
+        return;
+    }
     const isQR = params.has('table') || params.has('branch');
     if (isQR) {
         document.getElementById('landing-page').style.display = 'none';
@@ -10894,7 +10912,7 @@ small,.section-title{letter-spacing:.01em}
 .btn-print-front,.btn-print-kitchen,.rider-btn.selected,
 .k-tab.active,.kbranch-tab.active-all,.kbranch-tab.active-multan,.kbranch-tab.active-bwp,
 .qty-btn.active,.cat-pill.active,.adm-branch-btn.active,
-.kitchen-header .header-back-btn[onclick*="adminToggleAllBranches"],
+.kitchen-header .header-back-btn[onclick*="adminToggleBranchClosed"],
 .checkout-btn.alt,#oxBotForm button[type="submit"],
 #service-options-container .next-btn:not([style*="var(--red)"]),
 #checkout-options-buttons .next-btn:not([style*="var(--red)"]){
@@ -10906,7 +10924,7 @@ small,.section-title{letter-spacing:.01em}
 .btn-void-item,.btn-recall,.btn-table,.btn-discount,.btn-action[style*="background"],
 .k-tab,.k-tab[style*="background"],.kbranch-tab,.rider-btn,.ns-btn.ns-sec,#oxBotMic,
 .modal button[style*="background:#eee"],.modal button[style*="background:#f5f5f5"],
-.kitchen-header .header-back-btn:not([onclick*="openManualOrderModal"]):not([onclick*="downloadAuditExcel"]):not([onclick*="adminToggleAllBranches"]),
+.kitchen-header .header-back-btn:not([onclick*="openManualOrderModal"]):not([onclick*="downloadAuditExcel"]):not([onclick*="adminToggleBranchClosed"]),
 .ask-cancel{
   background:var(--tertiary)!important;color:var(--ink)!important;
   border:1px solid var(--hairline)!important;box-shadow:none!important;
@@ -12075,7 +12093,9 @@ window.ptPrint = function(id){
           var road = await getRoadDistance(la, ln);
           var straight = calculateStraightDistance(b.lat, b.lng, la, ln);
           var used = road || straight * 1.4;
-          res({ fee: Math.ceil(used * 2 * PRICE_PER_KM), lat: la, lng: ln });
+          var fp = await fetchFuelPrice(pick.branch);                    // the deal's branch, not the one browsed
+          var rate = fp ? computeRatePerKm(fp) : DEFAULT_PRICE_PER_KM;
+          res({ fee: Math.ceil(used * 2 * rate), lat: la, lng: ln });
         } catch(e){ res(null); }
         finally { OVENX_COORDS = saved; }
       }, function(){ res(null); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
