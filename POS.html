@@ -1790,7 +1790,7 @@ async function _resyncAfterReconnect() {
 window.addEventListener('online', () => { checkConnectivity(); });
 window.addEventListener('offline', () => { isOnline = false; updateConnectionUI(); showToast('No internet connection', 'error'); });
 
-setInterval(checkConnectivity, 4000);
+setInterval(() => { if (!document.hidden || !isOnline) checkConnectivity(); }, 60000);
 checkConnectivity();
 
 // Stubs — kept so other functions in the file that still reference the old
@@ -4691,12 +4691,13 @@ async function confirmDiscountReason() {
   if (val <= 0) { 
     currentOrder.discReason = ''; 
     _lastApprovedDiscAmt = 0; 
+    delete currentOrder.billedDisc;
     saveTableOrder(); 
     return; 
   }
   
   // If the amount hasn't changed since last time, no need to re-apply
-  if (val === _lastApprovedDiscAmt) return;
+  if (val === _lastApprovedDiscAmt && currentOrder.discAmount === val) return;
   
   // Apply the discount instantly without prompting for PIN or Reason
   currentOrder.discReason = 'Applied by cashier';
@@ -6369,11 +6370,17 @@ async function sendToKitchen() {
     await finish(); showToast('Sent to kitchen! 🔥','success');
   } catch(e) { showToast('Kitchen send failed — saved locally','error'); console.error(e); }
 }
+function billSig() {
+  return currentOrder.items.filter(i => !i.returned).map(i => i.qty + 'x' + i.name).sort().join('|');
+}
+
 function printBillOnly() {
   if (!currentOrder.items.length) { showToast('No items in order', 'error'); return; }
   const pct = currentOrder.type === 'Dine-In' ? getSCPct() : 0;
   const scOn = currentOrder.type === 'Dine-In' ? scEnabled : false;
   const discAmt = parseFloat(document.getElementById('disc-amount').value) || 0;
+  currentOrder.billedDisc = discAmt > 0 ? { amt: discAmt, type: discType, sig: billSig() } : null;
+  saveTableOrder();
   const delCharge = getDelCharge();
   const { food, sc, grand, disc, tax } = getOrderTotal(currentOrder.items, currentOrder.type, scOn, pct, discAmt, discType, delCharge);
   const bill = {
@@ -6522,6 +6529,12 @@ async function _markTakeawayPaidInner() {
   showToast('Token #' + tokenNo + ' — Rs ' + grand + ' collected 💰', 'success');
 }
 function openPayModal() {
+  const billed = currentOrder.billedDisc, discEl = document.getElementById('disc-amount');
+  if (billed && billed.sig === billSig() && !(parseFloat(discEl.value) > 0)) {
+    discEl.value = billed.amt; discType = billed.type;
+    syncDiscUI(); renderOrderTotals(); saveTableOrder();
+    showToast('Discount from the printed bill restored. Check the total.', 'success');
+  }
   if (!currentOrder.items.length) { showToast('No items in order', 'error'); return; }
   if (currentOrder.id && paidOrderIds.has(currentOrder.id)) {
     showToast('This order was already paid via Delivery view', 'error'); return;
