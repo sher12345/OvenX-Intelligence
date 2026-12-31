@@ -1668,13 +1668,10 @@ background:var(--char);color:var(--flour);font-family:var(--body);font-size:1.05
     <div class="branch-detect-box" id="branch-detect-box">
         <div class="branch-spinner"></div>
         <p style="font-size:13px; color:rgba(255,255,255,0.55); font-weight:700; margin:0 0 12px;">Finding your nearest branch...</p>
-        <button onclick="chooseBranchManually()" style="background:rgba(243,112,33,0.8); border:none; color:white; padding:8px 20px; border-radius:20px; font-weight:700; font-size:12px; cursor:pointer; margin-top:8px;">
-    SELECT MANUALLY →
-</button>
     </div>
     <div class="branch-cards-wrap" id="branch-cards-wrap" style="display:none;">
-<div class="branch-card" id="bcard-MULTAN">            <div class="near-tag" id="bnear-MULTAN" style="display:none;">📍 NEAREST</div>
-            <div class="branch-card-city">🍕 Multan</div>
+<div class="branch-card" id="bcard-MULTAN">            <div class="near-tag" id="bnear-MULTAN" style="display:none;">Nearest</div>
+            <div class="branch-card-city">Multan</div>
             <div class="branch-card-addr">Shop #12, Gulgasht Colony, Multan</div>
             <div class="branch-card-meta">
                 <span class="branch-card-dist" id="bdist-MULTAN"></span>
@@ -1682,8 +1679,8 @@ background:var(--char);color:var(--flour);font-family:var(--body);font-size:1.05
             </div>
         </div>
 <div class="branch-card" id="bcard-BWP">
-            <div class="near-tag" id="bnear-BWP" style="display:none;">📍 NEAREST</div>
-            <div class="branch-card-city">🥩 Bahawalpur</div>
+            <div class="near-tag" id="bnear-BWP" style="display:none;">Nearest</div>
+            <div class="branch-card-city">Bahawalpur</div>
             <div class="branch-card-addr">Shop 8-9, SS Tower, 31-32 Noor Mahal Rd, Sadiq Colony</div>
             <div class="branch-card-meta">
                 <span class="branch-card-dist" id="bdist-BWP"></span>
@@ -1691,17 +1688,16 @@ background:var(--char);color:var(--flour);font-family:var(--body);font-size:1.05
             </div>
         </div>
     </div>
-    <button class="branch-manual-btn" id="branch-manual-btn" style="display:none;">Choose Manually →</button>
 </div>
 <div id="gateway-screen" style="display:none;">
       <div class="bouncing-logo"><p class="gateway-logo">OVEN <span>X</span></p></div>
     
     <div id="branch-pill" onclick="resetBranchSelection()">
     <span class="bpill-dot"></span>
-    <span id="branch-pill-text">MULTAN</span>
-    <span style="opacity:.4; font-size:10px;">↺ change</span>
+    <span id="branch-pill-text">Multan</span>
+    <span style="opacity:.4; font-size:10px;">↺ Change</span>
 </div>
-    <div id="gateway-table-note">🎉 WELCOME! TABLE <span id="gateway-table-id"></span> 🎉</div>
+    <div id="gateway-table-note">Welcome! Table <span id="gateway-table-id"></span></div>
 
     <!-- OVEN X CLUB CARD -->
     <div id="loyalty-display" style="display:none;" class="loyalty-card">
@@ -1718,7 +1714,7 @@ background:var(--char);color:var(--flour);font-family:var(--body);font-size:1.05
 </div>
     
 <button id="join-club-btn" onclick="openLoyaltySetup()" class="gate-btn btn-gold btn-3d">Join Oven X Club & Win Free Meals!</button>
-<button id="recover-stamps-btn" onclick="recoverStamps()" style="display:none; background:rgba(212,175,55,0.15); color:#d4af37; border:1px solid rgba(212,175,55,0.3); padding:10px 20px; border-radius:12px; font-size:12px; font-weight:700; cursor:pointer; margin-bottom:10px; width:85%; max-width:340px;">🔄 Already a member? Recover Stamps</button>
+<button id="recover-stamps-btn" onclick="recoverStamps()" style="display:none; background:rgba(212,175,55,0.15); color:#d4af37; border:1px solid rgba(212,175,55,0.3); padding:10px 20px; border-radius:12px; font-size:12px; font-weight:700; cursor:pointer; margin-bottom:10px; width:85%; max-width:340px;">Already a member? Recover Stamps</button>
         <div class="gateway-options">
         <button class="gate-btn btn-3d btn-orange" onclick="enterApp('deals')">Best Deals!</button>
         <button class="gate-btn btn-3d btn-red" onclick="enterApp('menu')">Full Menu</button>
@@ -1730,15 +1726,12 @@ background:var(--char);color:var(--flour);font-family:var(--body);font-size:1.05
         <!-- THIS REMAINS HIDDEN UNTIL 5 CLICKS -->
         <div id="staff-buttons" style="display:none; flex-direction:column; gap:12px; width:100%;">
             
-            <button class="gate-btn btn-3d btn-outline" onclick="openAdminLogin()">👨‍🍳 KITCHEN PANEL</button>
+            <button class="gate-btn btn-3d btn-outline" onclick="openAdminLogin()">Kitchen Panel</button>
     <button class="gate-btn btn-3d" style="background: linear-gradient(135deg, #c0392b 0%, #e05c2b 100%); color: white; box-shadow: 0 6px 0px #922b21;" onclick="openAdminPanel()">
-        ⚙️ ADMIN PANEL
-    </button>
-    <button class="gate-btn btn-3d" style="background: linear-gradient(135deg, #16a34a 0%, #0d7a3a 100%); color: white; box-shadow: 0 6px 0px #0a5c2c;" onclick="openAuditReportLogin()">
-        📊 AUDIT REPORT
+        Admin Panel
     </button>
     <button class="gate-btn btn-3d" style="background: linear-gradient(135deg, #f39c12 0%, #d35400 100%); color: white; box-shadow: 0 6px 0px #a04000;" onclick="openAdminReviews()">
-    ⭐ CUSTOMER REVIEWS
+    Customer Reviews
 </button>
 </div>
     </div>
@@ -1775,7 +1768,7 @@ background:var(--char);color:var(--flour);font-family:var(--body);font-size:1.05
 <!-- MANUAL ORDER MODAL -->
 <div id="manual-order-overlay">
     <div class="modal" style="max-width:640px; text-align:left;">
-        <h2 style="color:var(--red); font-weight:700; text-align:center;">Manual Order 📝</h2>
+        <h2 style="color:var(--red); font-weight:700; text-align:center;">Manual Order</h2>
         <div style="background:#f0f0f0; padding:8px 15px; border-radius:10px; margin-bottom:10px; font-size:12px; font-weight:700; color:#555; text-align:center;">
             Branch: <span id="man-branch-tag" style="color:var(--red);">MULTAN</span>
         </div>
@@ -1786,12 +1779,12 @@ background:var(--char);color:var(--flour);font-family:var(--body);font-size:1.05
         </select>
         <input type="text" id="man-loc" list="man-tables" placeholder="Table # or Address" class="big-input">
 <datalist id="man-tables"></datalist>
-        <input type="text" id="man-cust-name" placeholder="👤 Customer Name (optional)" class="big-input">
-        <input type="tel" id="man-cust-phone" placeholder="📞 Phone (optional)" class="big-input" maxlength="15" oninput="manPhoneInput(this.value)">
+        <input type="text" id="man-cust-name" placeholder="Customer Name (optional)" class="big-input">
+        <input type="tel" id="man-cust-phone" placeholder="Phone (optional)" class="big-input" maxlength="15" oninput="manPhoneInput(this.value)">
         <div id="man-lookup-note" style="font-size:12px;font-weight:700;margin:6px 4px 0;min-height:16px;"></div>
 
         <div style="margin-top:15px; border:2px solid #f0ece8; border-radius:20px; padding:15px; background:#faf8f6;">
-            <input type="text" id="man-item-search" placeholder="🔍 Search menu items..." class="big-input" style="margin-top:0;" oninput="renderManItemPicker(this.value)">
+            <input type="text" id="man-item-search" placeholder="Search menu items..." class="big-input" style="margin-top:0;" oninput="renderManItemPicker(this.value)">
             <div id="man-item-picker" style="max-height:220px; overflow-y:auto; margin-top:10px;"></div>
         </div>
 
@@ -1812,8 +1805,8 @@ background:var(--char);color:var(--flour);font-family:var(--body);font-size:1.05
 
         <div id="man-summary-box" style="background:#fff9e6; padding:15px; border-radius:18px; margin-top:15px; border:1px solid #ffe082; font-size:14px; line-height:1.8;"></div>
 
-        <button class="confirm-btn btn-3d" style="background:var(--red);" onclick="saveManualOrder()">SAVE TO KITCHEN</button>
-        <button onclick="closeManualOrderModal()" style="margin-top:15px; border:none; background:none; color:gray; font-weight:bold; width:100%;">CANCEL</button>
+        <button class="confirm-btn btn-3d" style="background:var(--red);" onclick="saveManualOrder()">Save to Kitchen</button>
+        <button onclick="closeManualOrderModal()" style="margin-top:15px; border:none; background:none; color:gray; font-weight:bold; width:100%;">Cancel</button>
     </div>
 </div>
 
@@ -1825,10 +1818,10 @@ background:var(--char);color:var(--flour);font-family:var(--body);font-size:1.05
         <div class="qty-btns" id="man-cust-qty-btns"></div>
         <div style="margin-top:10px;">
             <label style="display:flex; align-items:center; gap:10px; background:#f9f9f9; padding:10px 15px; border-radius:14px; margin-bottom:8px; cursor:pointer; font-weight:700; font-size:13px;">
-                <input type="checkbox" id="man-cust-cheese" style="width:18px;height:18px;"> 🧀 Extra Cheese <span style="margin-left:auto; color:var(--orange); font-weight:700;">+Rs 100</span>
+                <input type="checkbox" id="man-cust-cheese" style="width:18px;height:18px;"> Extra Cheese <span style="margin-left:auto; color:var(--orange); font-weight:700;">+Rs 100</span>
             </label>
             <label style="display:flex; align-items:center; gap:10px; background:#f9f9f9; padding:10px 15px; border-radius:14px; margin-bottom:8px; cursor:pointer; font-weight:700; font-size:13px;">
-                <input type="checkbox" id="man-cust-toppings" style="width:18px;height:18px;"> 🌶️ Extra Toppings <span style="margin-left:auto; color:var(--orange); font-weight:700;">+Rs 70</span>
+                <input type="checkbox" id="man-cust-toppings" style="width:18px;height:18px;"> Extra Toppings <span style="margin-left:auto; color:var(--orange); font-weight:700;">+Rs 70</span>
             </label>
         </div>
         <p style="font-weight:bold; color:#777; margin-top:15px; margin-bottom:5px;">Dip Sauce Add-on</p>
@@ -1844,19 +1837,19 @@ background:var(--char);color:var(--flour);font-family:var(--body);font-size:1.05
         </select>
         <textarea id="man-cust-note" placeholder="Any special notes? (e.g. less spicy, no onions)" class="big-input"></textarea>
         <div style="margin-top:20px; display:flex; gap:12px;">
-            <button onclick="closeManCustomizeOverlay()" class="btn-3d" style="flex:1; padding:15px; border-radius:20px; background:#eee;">CANCEL</button>
-            <button onclick="manConfirmCustomize()" class="btn-3d" style="flex:1.5; padding:15px; border-radius:20px; background:var(--orange); color:white; font-weight:700; box-shadow:0 5px 0px var(--dark-orange);">ADD TO ORDER</button>
+            <button onclick="closeManCustomizeOverlay()" class="btn-3d" style="flex:1; padding:15px; border-radius:20px; background:#eee;">Cancel</button>
+            <button onclick="manConfirmCustomize()" class="btn-3d" style="flex:1.5; padding:15px; border-radius:20px; background:var(--orange); color:white; font-weight:700; box-shadow:0 5px 0px var(--dark-orange);">Add to Order</button>
         </div>
     </div>
 </div>
 <!-- RECALL / ADD-ITEM PICKER (kitchen panel: pick from menu, no typing) -->
 <div id="recall-picker-overlay" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.9); display:none; justify-content:center; align-items:center; z-index:9999; backdrop-filter:blur(8px);">
     <div class="modal" style="max-width:640px; text-align:left; max-height:92vh; display:flex; flex-direction:column;">
-        <h2 style="color:var(--red); font-weight:700; text-align:center; margin-top:0;">Add Item to Order ➕</h2>
+        <h2 style="color:var(--red); font-weight:700; text-align:center; margin-top:0;">Add Item to Order</h2>
         <div style="font-size:12px; color:#888; text-align:center; font-weight:700; margin-bottom:8px;">Pick from the menu — stock is deducted automatically</div>
-        <input type="text" id="recall-item-search" placeholder="🔍 Search menu items or deals..." class="big-input" style="margin-top:0;" oninput="renderManItemPicker(this.value,'recall-item-picker')">
+        <input type="text" id="recall-item-search" placeholder="Search menu items or deals..." class="big-input" style="margin-top:0;" oninput="renderManItemPicker(this.value,'recall-item-picker')">
         <div id="recall-item-picker" style="flex:1; overflow-y:auto; margin-top:10px; max-height:60vh;"></div>
-        <button onclick="closeRecallPicker()" style="margin-top:15px; border:none; background:none; color:gray; font-weight:bold; width:100%;">CANCEL</button>
+        <button onclick="closeRecallPicker()" style="margin-top:15px; border:none; background:none; color:gray; font-weight:bold; width:100%;">Cancel</button>
     </div>
 </div>
 <!-- DELIVERY CALCULATOR OVERLAY -->
@@ -1864,7 +1857,7 @@ background:var(--char);color:var(--flour);font-family:var(--body);font-size:1.05
     <div class="delivery-calc-modal">
 <div class="calc-header">
             <div>
-                <h2 style="margin:0; font-weight:700;">🚚 Delivery Calculator</h2>
+                <h2 style="margin:0; font-weight:700;">Delivery Calculator</h2>
                 <p style="margin:3px 0 0; font-size:11px; opacity:.7;" id="calc-branch-label">From: OvenX Multan Kitchen</p>
             </div>
             <button onclick="closeDeliveryCalc()" style="background:white; color:var(--red); border:none; padding:8px 15px; border-radius:10px; font-weight:700;">✕</button>
@@ -2261,24 +2254,24 @@ background:var(--char);color:var(--flour);font-family:var(--body);font-size:1.05
     <div class="kitchen-modal">
         <div class="kitchen-header">
             <div style="display:flex; align-items:center; gap:15px; flex-wrap:wrap;">
-                <h2 style="margin:0; color:var(--red); font-weight:700;">LIVE KITCHEN</h2>
+                <h2 style="margin:0; color:var(--red); font-weight:700;">Live Kitchen</h2>
                 <span class="kbranch-tab" id="kitchen-branch-label" style="cursor:default;"></span>
             </div>
             <div style="display:flex; gap:10px;">
-                <button class="header-back-btn btn-3d" style="background:var(--wa-green);" onclick="downloadCustomerData()">CUSTOMERS 📥</button>
-                <button class="header-back-btn btn-3d" style="background:#7c3aed;" onclick="openCardRecords()">🎓 CARD DASHBOARD</button>
-                <button class="header-back-btn btn-3d" style="background:#f39c12;" onclick="openAdminReviews()">⭐ REVIEWS</button>
-                <button class="header-back-btn btn-3d" style="background:#444;" onclick="openManualOrderModal()">MANUAL ORDER ➕</button>
-                <button class="header-back-btn btn-3d" style="background:#7c3aed;" onclick="openStampFix()">🎟️ FIX STAMPS</button>
-                <button id="fuel-price-btn" class="header-back-btn btn-3d" style="background:#fd7e14;" onclick="openFuelPricePrompt()">⛽ Set Fuel Price</button>
-                <button class="header-back-btn btn-3d" style="background:#8b0000;" id="kitchen-close-btn" onclick="adminToggleBranchClosed(kitchenBranchFilter)">🔒 CLOSE/OPEN BRANCH</button>
-                <button class="header-back-btn btn-3d" onclick="closeKitchenPanel()">EXIT</button>
+                <button class="header-back-btn btn-3d" style="background:var(--wa-green);" onclick="downloadCustomerData()">Customers</button>
+                <button class="header-back-btn btn-3d" style="background:#7c3aed;" onclick="openCardRecords()">Card Dashboard</button>
+                <button class="header-back-btn btn-3d" style="background:#f39c12;" onclick="openAdminReviews()">Reviews</button>
+                <button class="header-back-btn btn-3d" style="background:#444;" onclick="openManualOrderModal()">Manual Order</button>
+                <button class="header-back-btn btn-3d" style="background:#7c3aed;" onclick="openStampFix()">Fix Stamps</button>
+                <button id="fuel-price-btn" class="header-back-btn btn-3d" style="background:#fd7e14;" onclick="openFuelPricePrompt()">Set Fuel Price</button>
+                <button class="header-back-btn btn-3d" style="background:#8b0000;" id="kitchen-close-btn" onclick="adminToggleBranchClosed(kitchenBranchFilter)">Close/Open Branch</button>
+                <button class="header-back-btn btn-3d" onclick="closeKitchenPanel()">Exit</button>
             </div>
         </div>
         <div style="display:flex; gap:10px; padding:15px; background:white; border-bottom:1px solid #eee;">
-            <div class="k-tab active" id="k-tab-all" onclick="setKitchenFilter('ALL')">ALL ORDERS</div>
-            <div class="k-tab" id="k-tab-del" onclick="setKitchenFilter('DELIVERY')">DELIVERY ONLY 🚚</div>
-            <div class="k-tab" id="k-tab-calc" onclick="setKitchenFilter('CALC_HISTORY')" style="background:var(--orange); color:white;">📍 DELIVERY CALCS</div>
+            <div class="k-tab active" id="k-tab-all" onclick="setKitchenFilter('ALL')">All Orders</div>
+            <div class="k-tab" id="k-tab-del" onclick="setKitchenFilter('DELIVERY')">Delivery Only</div>
+            <div class="k-tab" id="k-tab-calc" onclick="setKitchenFilter('CALC_HISTORY')" style="background:var(--orange); color:white;">Delivery Calcs</div>
         </div>
         <div class="kitchen-content-wrapper">
             <div id="kitchen-orders-list"></div>
@@ -2300,7 +2293,7 @@ background:var(--char);color:var(--flour);font-family:var(--body);font-size:1.05
             <!-- DELIVERY HISTORY SIDEBAR -->
             <div id="delivery-history-sidebar">
                 <h3 style="margin-top:0; color:var(--red); display:flex; align-items:center; gap:10px;">
-                    <span>📍 Delivery Checks</span>
+                    <span>Delivery Checks</span>
                     <span style="background:var(--orange); color:white; padding:3px 10px; border-radius:10px; font-size:11px;" id="calc-history-count">0</span>
                 </h3>
                 <p style="font-size:12px; color:#666; margin-bottom:15px;">Recent delivery charge calculations with locations</p>
@@ -2913,10 +2906,6 @@ riderPhones: {
 
     let activeBranch = null;
     let manualBranchPick = false;   // true once the customer chooses a branch themselves
-    function chooseBranchManually() {
-        manualBranchPick = true;
-        showBranchCards(null);
-    }
     let kitchenBranchFilter = null;   // branch of the kitchen panel; fixed when the panel opens
 
     // ── Branch selector functions ──
@@ -3010,10 +2999,10 @@ riderPhones: {
         const btn = document.getElementById('fuel-price-btn');
         if (!btn) return;
         if (currentFuelPrice !== null) {
-            btn.innerHTML = `⛽ Fuel Rs ${currentFuelPrice}/L → Rs ${fmtRate(PRICE_PER_KM)}/km`;
+            btn.innerHTML = `Fuel Rs ${currentFuelPrice}/L → Rs ${fmtRate(PRICE_PER_KM)}/km`;
             btn.style.background = '#16a34a';
         } else {
-            btn.innerHTML = `⛽ Set Fuel Price (default Rs ${DEFAULT_PRICE_PER_KM}/km)`;
+            btn.innerHTML = `Set Fuel Price (default Rs ${DEFAULT_PRICE_PER_KM}/km)`;
             btn.style.background = '#fd7e14';
         }
     }
@@ -3029,7 +3018,7 @@ riderPhones: {
         const key = 'fuel_price_' + branchId;
         const branchName = BRANCH_CONFIG[branchId].name;
         const input = await askText(
-            "⛽ " + branchName + ": enter today's fuel price (Rs/Liter):\n\nDelivery rate = fuel price ÷ " + FUEL_MILEAGE_KM_PER_LITER + " km/L.\n\nLeave blank + OK to reset to default Rs " + DEFAULT_PRICE_PER_KM + "/km.",
+            branchName + ": enter today's fuel price (Rs/Liter):\n\nDelivery rate = fuel price ÷ " + FUEL_MILEAGE_KM_PER_LITER + " km/L.\n\nLeave blank + OK to reset to default Rs " + DEFAULT_PRICE_PER_KM + "/km.",
             currentFuelPrice !== null ? currentFuelPrice : ''
         );
         if (input === null) return;
@@ -3055,7 +3044,6 @@ riderPhones: {
         updateBranchStatusBadges();
         document.getElementById('branch-detect-box').style.display = 'none';
         document.getElementById('branch-cards-wrap').style.display = 'flex';
-        document.getElementById('branch-manual-btn').style.display = 'block';
         Object.values(BRANCH_CONFIG).forEach(b => {
             const distEl = document.getElementById('bdist-' + b.id);
             const nearEl = document.getElementById('bnear-' + b.id);
@@ -3098,6 +3086,7 @@ riderPhones: {
 
     // ── Saved branch exists: VERIFY it against the customer's real location ──
     if (saved && BRANCH_CONFIG[saved] && navigator.geolocation) {
+        showBranchCards(null);
         navigator.geolocation.getCurrentPosition(
             pos => {
                 let nearest = null, nearestD = Infinity;
@@ -3148,7 +3137,6 @@ riderPhones: {
         if (!getBranchOpenStatus(id)) {
             document.getElementById('branch-detect-box').style.display = 'none';
             document.getElementById('branch-cards-wrap').style.display = 'flex';
-            document.getElementById('branch-manual-btn').style.display = 'block';
             alert('😴 We\'re closed right now.\n\nOvenX ' + b.name + ' reopens at 10:00 AM.\n\nThanks for your patience!');
             return;
         }
@@ -3159,7 +3147,7 @@ riderPhones: {
         OVENX_COORDS = { lat: b.lat, lng: b.lng };
         loadFuelPriceSetting();
         // Update UI labels
-        document.getElementById('branch-pill-text').textContent = b.name.toUpperCase();
+        document.getElementById('branch-pill-text').textContent = b.name;
         if (document.getElementById('header-branch-badge')) document.getElementById('header-branch-badge').textContent = b.name.toUpperCase();
         if (document.getElementById('inv-branch-label')) document.getElementById('inv-branch-label').textContent = b.name.toUpperCase();
         if (document.getElementById('man-branch-tag')) document.getElementById('man-branch-tag').textContent = b.name.toUpperCase();
@@ -3201,7 +3189,6 @@ loadCustomItemsIntoMenu();
 }
     document.getElementById('bcard-MULTAN').addEventListener('click', () => { manualBranchPick = true; selectBranch('MULTAN'); });
     document.getElementById('bcard-BWP').addEventListener('click', () => { manualBranchPick = true; selectBranch('BWP'); });
-    document.getElementById('branch-manual-btn').addEventListener('click', () => chooseBranchManually());
 function validateScannedTable() {
     if (!tableNum || !activeBranch || !activeBranch.tables) return;
     if (activeBranch.tables.includes(tableNum)) return;
@@ -3220,7 +3207,6 @@ function validateScannedTable() {
         document.getElementById('branch-selector-screen').style.display = 'flex';
         document.getElementById('branch-detect-box').style.display = 'block';
         document.getElementById('branch-cards-wrap').style.display = 'none';
-        document.getElementById('branch-manual-btn').style.display = 'none';
         document.querySelectorAll('.branch-card').forEach(c => c.classList.remove('highlighted'));
         document.querySelectorAll('.near-tag').forEach(t => t.style.display = 'none');
         setTimeout(() => initBranchSelector(), 400);
@@ -5411,7 +5397,7 @@ function showPermissionDeniedHelp() {
     // The box shows one 🍕 per typed character; the real code lives in adminPassTracker.
 // (🍕 is two UTF-16 units, so we count whole characters, never string length.)
 function renderPass(el) {
-    el.value = "🍕".repeat(Array.from(adminPassTracker).length);
+    el.value = "•".repeat(Array.from(adminPassTracker).length);
     try { el.setSelectionRange(el.value.length, el.value.length); } catch(e) {}
 }
 function handlePassKey(e, el) {
@@ -5427,9 +5413,9 @@ function handlePassKey(e, el) {
 // Fallback for phone keyboards (which don't send usable key names) and paste.
 function handlePassInput(el) {
     const chars = Array.from(el.value);
-    const pizzas = chars.filter(c => c === "🍕").length;
-    const typed = chars.filter(c => c !== "🍕" && !/[\uD800-\uDFFF]/.test(c)).join("");
-    adminPassTracker = Array.from(adminPassTracker).slice(0, pizzas).join("") + typed;
+    const dots = chars.filter(c => c === "•").length;
+    const typed = chars.filter(c => c !== "•" && !/[\uD800-\uDFFF]/.test(c)).join("");
+    adminPassTracker = Array.from(adminPassTracker).slice(0, dots).join("") + typed;
     renderPass(el);
 }
     
@@ -5692,11 +5678,11 @@ async function loadDeliveryHistory() {
             <div class="delivery-history-card">
                 <div class="distance-badge">${calc.distance_one_way.toFixed(1)} km</div>
                 <div class="loc-text">
-                    📍 Lat: ${calc.lat.toFixed(4)}, Lng: ${calc.lng.toFixed(4)}
+                    Lat: ${calc.lat.toFixed(4)}, Lng: ${calc.lng.toFixed(4)}
                     ${calc.is_estimated ? '<span style="color:#ff9800; font-size:10px;"> (ESTIMATED)</span>' : ''}
                 </div>
                 <button onclick="openInGoogleMaps(${calc.lat}, ${calc.lng})" class="btn-3d" style="background:var(--wa-green); color:white; border:none; padding:8px 15px; border-radius:10px; font-weight:700; font-size:11px; margin:8px 0; width:100%; box-shadow:0 4px 0px var(--wa-dark);">
-                    🗺️ OPEN IN GOOGLE MAPS
+                    OPEN IN GOOGLE MAPS
                 </button>
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <span class="cost-highlight">Rs ${calc.cost}</span>
@@ -5735,15 +5721,15 @@ async function loadDeliveryHistory() {
     function updateKitchenCloseBtn() {
         const btn = document.getElementById('kitchen-close-btn');
         if (!btn || !kitchenBranchFilter) return;
-        const name = BRANCH_CONFIG[kitchenBranchFilter].name.toUpperCase();
-        btn.textContent = getBranchOpenStatus(kitchenBranchFilter) ? '🔒 CLOSE ' + name : '🔓 OPEN ' + name;
+        const name = BRANCH_CONFIG[kitchenBranchFilter].name;
+        btn.textContent = getBranchOpenStatus(kitchenBranchFilter) ? 'Close ' + name : 'Open ' + name;
     }
 
     function openKitchenPanel() { 
         const br = activeBranch || BRANCH_CONFIG.MULTAN;
         kitchenBranchFilter = br.id;
         const label = document.getElementById('kitchen-branch-label');
-        label.textContent = (br.id === 'BWP' ? '🥩 ' : '🍕 ') + br.name.toUpperCase();
+        label.textContent = br.name;
         label.className = 'kbranch-tab active-' + br.id.toLowerCase();
         document.getElementById('audit-result-box').style.display = 'none';
         document.getElementById('kitchen-orders-list').innerHTML = '';
@@ -6488,7 +6474,7 @@ function sendToCC(orderId, itemsB64, location, subtotal, deliveryFee, createdAt,
     
     if (btnElement) {
         const originalText = btnElement.innerHTML;
-        btnElement.innerHTML = '✅ SENT!';
+        btnElement.innerHTML = 'Sent!';
         btnElement.style.background = '#28a745';
         btnElement.disabled = true;
         setTimeout(() => {
@@ -6580,6 +6566,8 @@ function tickKitchenTimers(){
   return anyLate;
 }
 
+function statusLabel(s){ s = String(s || ''); return s.charAt(0) + s.slice(1).toLowerCase(); }
+
 function kitchenCardHtml(o, cardMap){
   const orderBranch = o.branch || 'MULTAN';
   let priceHtml = '';
@@ -6587,10 +6575,10 @@ function kitchenCardHtml(o, cardMap){
     const hasDiscount = o.discount && o.discount > 0;
     const discBase = (o.eligible_subtotal && o.eligible_subtotal > 0) ? o.eligible_subtotal : (o.subtotal + o.discount);
     const discPct = hasDiscount ? Math.round((o.discount / discBase) * 100) : 0;
-    const discountBadge = hasDiscount ? `<div style="background:#e8f5e9; color:#16a34a; font-size:12px; font-weight:700; padding:5px 10px; border-radius:8px; margin-bottom:8px; display:inline-block; border:1px solid #a5d6a7;">✅ ${discPct}% DISCOUNT APPLIED — Saved: Rs ${o.discount}</div><br>` : '';
+    const discountBadge = hasDiscount ? `<div style="background:#e8f5e9; color:#16a34a; font-size:12px; font-weight:700; padding:5px 10px; border-radius:8px; margin-bottom:8px; display:inline-block; border:1px solid #a5d6a7;">${discPct}% discount applied — Saved: Rs ${o.discount}</div><br>` : '';
     const sourceBadge = o.discount_claimed
-      ? `<div style="background:#fef3c7; color:#92400e; font-size:11px; font-weight:700; padding:4px 10px; border-radius:8px; display:inline-block; border:1px solid #fcd34d; margin-bottom:8px;">🎉 CLAIMED 10% DISCOUNT</div>`
-      : `<div style="background:#e3f2fd; color:#1565c0; font-size:11px; font-weight:700; padding:4px 10px; border-radius:8px; display:inline-block; border:1px solid #90caf9; margin-bottom:8px;">🌐 WEBSITE ORDER</div>`;
+      ? `<div style="background:#fef3c7; color:#92400e; font-size:11px; font-weight:700; padding:4px 10px; border-radius:8px; display:inline-block; border:1px solid #fcd34d; margin-bottom:8px;">Claimed 10% Discount</div>`
+      : `<div style="background:#e3f2fd; color:#1565c0; font-size:11px; font-weight:700; padding:4px 10px; border-radius:8px; display:inline-block; border:1px solid #90caf9; margin-bottom:8px;">Website Order</div>`;
     priceHtml = `<div class="price-box" style="flex-direction:column; align-items:flex-start; gap:6px;">
       ${hasDiscount ? discountBadge : ''}
       ${o.type === 'Delivery' ? sourceBadge : ''}
@@ -6600,40 +6588,40 @@ function kitchenCardHtml(o, cardMap){
       </div></div>`;
   }
   let riderHtml = '';
-  if (o.type === 'Delivery') riderHtml = `<div class="rider-box"><span style="font-size:11px; font-weight:700; color:#888;">ASSIGN RIDER:</span><div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:5px;">${(BRANCH_CONFIG[o.branch] || BRANCH_CONFIG.MULTAN).riders.map(r => `<button class="rider-btn ${riderMatches(o, r) ? 'selected' : ''}" onclick="assignRider('${o.id}', '${r}')">${r}</button>`).join('')}</div></div>`;
+  if (o.type === 'Delivery') riderHtml = `<div class="rider-box"><span style="font-size:11px; font-weight:700; color:#888;">Assign rider:</span><div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:5px;">${(BRANCH_CONFIG[o.branch] || BRANCH_CONFIG.MULTAN).riders.map(r => `<button class="rider-btn ${riderMatches(o, r) ? 'selected' : ''}" onclick="assignRider('${o.id}', '${r}')">${r}</button>`).join('')}</div></div>`;
 
   let customerInfoHtml = '';
   if (o.phone || o.customer_name) {
     customerInfoHtml = `<div style="background:linear-gradient(135deg, #fff9f5 0%, #ffffff 100%); border:2px dashed var(--orange); padding:10px; border-radius:10px; margin-top:8px; margin-bottom:8px;">`;
-    if (o.customer_name) customerInfoHtml += `<div style="font-weight:600; color:var(--red); font-size:14px;">👤 ${escHtml(o.customer_name)}</div>`;
-    if (o.phone) customerInfoHtml += `<div style="font-weight:700; color:var(--orange); font-size:13px;">📞 ${escHtml(o.phone)}</div>`;
+    if (o.customer_name) customerInfoHtml += `<div style="font-weight:600; color:var(--red); font-size:14px;">${escHtml(o.customer_name)}</div>`;
+    if (o.phone) customerInfoHtml += `<div style="font-weight:700; color:var(--orange); font-size:13px;">${escHtml(o.phone)}</div>`;
     customerInfoHtml += `</div>`;
   }
 
   const voidBanner = o.status === 'VOIDED' 
     ? `<div style="background:#fee2e2; border:2px solid #ef4444; color:#b91c1c; padding:12px; border-radius:12px; margin-bottom:12px; font-weight:700;">
-         🚫 VOIDED: ${escHtml(o.void_reason || 'No reason provided')}
+         Voided: ${escHtml(o.void_reason || 'No reason provided')}
        </div>` 
     : '';
 
-  return `<span class="kitchen-badge kb-${escHtml(o.status.toLowerCase())}">${escHtml(o.status)}</span><div style="font-weight:700; color:var(--red); font-size:18px;">${escHtml(o.type).toUpperCase()} - ${escHtml(o.location)} <span class="order-branch-tag ${escHtml(orderBranch)}">${escHtml(orderBranch)}</span></div>${customerInfoHtml}${cardBadgeHtml(cardMap[o.id])}<div class='order-timer'></div>${voidBanner}<div style="white-space:pre-wrap; font-weight:600; font-size:14px; background:#f9f9f9; padding:10px; border-radius:15px; margin-top:10px;">${escHtml(o.items)}</div>
+  return `<span class="kitchen-badge kb-${escHtml(o.status.toLowerCase())}">${escHtml(statusLabel(o.status))}</span><div style="font-weight:700; color:var(--red); font-size:18px;">${escHtml(o.type)} - ${escHtml(o.location)} <span class="order-branch-tag ${escHtml(orderBranch)}">${escHtml(orderBranch)}</span></div>${customerInfoHtml}${cardBadgeHtml(cardMap[o.id])}<div class='order-timer'></div>${voidBanner}<div style="white-space:pre-wrap; font-weight:600; font-size:14px; background:#f9f9f9; padding:10px; border-radius:15px; margin-top:10px;">${escHtml(o.items)}</div>
 ${priceHtml}
 <div class="admin-actions">
-  <button class="btn-action btn-void-item" onclick="adminVoidItem('${o.id}', '${b64enc(o.items)}', ${o.subtotal || 0}, '${jsq(o.payment_method || 'Cash')}', ${o.tax || 0}, '${jsq(o.type)}', ${o.discount || 0}, ${o.eligible_subtotal || 0})">VOID ITEM</button>
-  <button class="btn-action btn-recall" onclick="adminRecallItem('${o.id}', '${b64enc(o.items)}', ${o.subtotal || 0}, '${jsq(o.payment_method || 'Cash')}', ${o.tax || 0}, '${jsq(o.type)}', ${o.discount || 0}, ${o.eligible_subtotal || 0})">RECALL</button>
-  <button class="btn-action btn-table" onclick="adminChangeTable('${o.id}', '${jsq(o.location)}')">CHG TABLE</button>
-  <button class="btn-action btn-discount" onclick="applyCustomDiscount('${o.id}')">% DISCOUNT</button>
-  <button class="btn-action" style="background:#7c3aed;" onclick="openCardEntry('${o.id}')">${cardMap[o.id] ? '🎓 CARD ✓' : '🎓 CARD'}</button>
-  <button class="btn-action btn-void-order" onclick="adminVoidOrder('${o.id}')">VOID ALL</button>
-  <button class="btn-action btn-print-front" onclick="printOrderData('${o.id}', 'front')">🖨️ FRONT</button>
-  <button class="btn-action btn-print-kitchen ${isKitchenPrinted(o.id) ? 'printed' : ''}" onclick="printOrderData('${o.id}', 'kitchen')">${isKitchenPrinted(o.id) ? '✅ SENT' : '🍳 KITCHEN'}</button>
-  ${o.type === 'Delivery' ? `<button class="btn-action btn-send-cc" onclick="sendToCC('${o.id}', '${b64enc(o.items)}', '${jsq(o.location)}', ${o.subtotal || 0}, ${o.delivery_fee || 0}, '${o.created_at}', this)">🏍️ NOTIFY CUSTOMER</button>` : ''}
+  <button class="btn-action btn-void-item" onclick="adminVoidItem('${o.id}', '${b64enc(o.items)}', ${o.subtotal || 0}, '${jsq(o.payment_method || 'Cash')}', ${o.tax || 0}, '${jsq(o.type)}', ${o.discount || 0}, ${o.eligible_subtotal || 0})">Void Item</button>
+  <button class="btn-action btn-recall" onclick="adminRecallItem('${o.id}', '${b64enc(o.items)}', ${o.subtotal || 0}, '${jsq(o.payment_method || 'Cash')}', ${o.tax || 0}, '${jsq(o.type)}', ${o.discount || 0}, ${o.eligible_subtotal || 0})">Recall</button>
+  <button class="btn-action btn-table" onclick="adminChangeTable('${o.id}', '${jsq(o.location)}')">Change Table</button>
+  <button class="btn-action btn-discount" onclick="applyCustomDiscount('${o.id}')">% Discount</button>
+  <button class="btn-action" style="background:#7c3aed;" onclick="openCardEntry('${o.id}')">${cardMap[o.id] ? 'Card ✓' : 'Card'}</button>
+  <button class="btn-action btn-void-order" onclick="adminVoidOrder('${o.id}')">Void All</button>
+  <button class="btn-action btn-print-front" onclick="printOrderData('${o.id}', 'front')">Front</button>
+  <button class="btn-action btn-print-kitchen ${isKitchenPrinted(o.id) ? 'printed' : ''}" onclick="printOrderData('${o.id}', 'kitchen')">${isKitchenPrinted(o.id) ? 'Sent' : 'Kitchen'}</button>
+  ${o.type === 'Delivery' ? `<button class="btn-action btn-send-cc" onclick="sendToCC('${o.id}', '${b64enc(o.items)}', '${jsq(o.location)}', ${o.subtotal || 0}, ${o.delivery_fee || 0}, '${o.created_at}', this)">Notify Customer</button>` : ''}
 </div>
 ${riderHtml}
 <div style="display:flex; gap:10px; margin-top:15px;">
-  ${o.status === 'WAITING' ? `<button class="next-btn" style="background:#007bff; border-radius:12px; flex:1;" onclick="updateStatus('${o.id}', 'PREPARING')">PREPARING</button>` : ''}
-  ${o.status === 'PREPARING' ? `<button class="next-btn" style="background:var(--wa-green); border-radius:12px; flex:1;" onclick="updateStatus('${o.id}', 'READY')">MARK READY ✅</button>` : ''}
-  ${(o.status === 'DELIVERING' || o.status === 'ASSIGNED') ? `<button class="next-btn" style="background:#16a34a; border-radius:12px; flex:1;" onclick="if(confirm('Mark this order as delivered?')) updateStatus('${o.id}', 'COMPLETED')">MARK DELIVERED ✅</button>` : ''}
+  ${o.status === 'WAITING' ? `<button class="next-btn" style="background:#007bff; border-radius:12px; flex:1;" onclick="updateStatus('${o.id}', 'PREPARING')">Preparing</button>` : ''}
+  ${o.status === 'PREPARING' ? `<button class="next-btn" style="background:var(--wa-green); border-radius:12px; flex:1;" onclick="updateStatus('${o.id}', 'READY')">Mark Ready</button>` : ''}
+  ${(o.status === 'DELIVERING' || o.status === 'ASSIGNED') ? `<button class="next-btn" style="background:#16a34a; border-radius:12px; flex:1;" onclick="if(confirm('Mark this order as delivered?')) updateStatus('${o.id}', 'COMPLETED')">Mark Delivered</button>` : ''}
 </div>`;
 }
 
@@ -6661,7 +6649,7 @@ async function renderKitchenOrders(){
 
     const list = document.getElementById('kitchen-orders-list');
     if (!orders.length) {
-      list.innerHTML = "<p style='padding:20px; text-align:center; color:#999;'>NO ACTIVE ORDERS</p>";
+      list.innerHTML = "<p style='padding:20px; text-align:center; color:#999;'>No active orders</p>";
       return;
     }
     list.querySelectorAll(':scope>:not(.kitchen-card)').forEach(n => n.remove());
@@ -6720,7 +6708,7 @@ async function updateStatus(id, newStatus){
     card.className = 'kitchen-card status-' + newStatus.toLowerCase();
     card._late = card._warn = undefined;
     const b = card.querySelector('.kitchen-badge');
-    if (b) { b.textContent = newStatus; b.className = 'kitchen-badge kb-' + newStatus.toLowerCase(); }
+    if (b) { b.textContent = statusLabel(newStatus); b.className = 'kitchen-badge kb-' + newStatus.toLowerCase(); }
     card.querySelectorAll('.next-btn').forEach(x => { x.disabled = true; x.style.opacity = '.5'; });
     tickKitchenTimers();
   }
@@ -6774,7 +6762,7 @@ async function fetchCardMap() {
 
 function cardBadgeHtml(rec) {
     if (!rec) return '';
-    return `<div style="background:#ede9fe;color:#5b21b6;border:1px solid #c4b5fd;font-size:12px;font-weight:700;padding:5px 10px;border-radius:8px;display:inline-block;margin:6px 0;">🎓 ${escHtml(rec.card_type)} — ${escHtml(rec.holder_name)}${rec.card_number ? ' (#' + escHtml(rec.card_number) + ')' : ''}</div>`;
+    return `<div style="background:#ede9fe;color:#5b21b6;border:1px solid #c4b5fd;font-size:12px;font-weight:700;padding:5px 10px;border-radius:8px;display:inline-block;margin:6px 0;">${escHtml(rec.card_type)} — ${escHtml(rec.holder_name)}${rec.card_number ? ' (#' + escHtml(rec.card_number) + ')' : ''}</div>`;
 }
 
 async function openCardEntry(orderId) {
@@ -7283,7 +7271,7 @@ function markKitchenPrinted(id) {
     _kPrinted.add(id);
     try { localStorage.setItem('ovenx_kitchen_printed', JSON.stringify([..._kPrinted].slice(-500))); } catch (e) {}
     const btn = document.querySelector(`#kitchen-orders-list>.kitchen-card[data-id="${id}"] .btn-print-kitchen`);
-    if (btn) { btn.classList.add('printed'); btn.innerHTML = '✅ SENT'; }
+    if (btn) { btn.classList.add('printed'); btn.innerHTML = 'Sent'; }
 }
 
     function renderAuditUI(orders) {
@@ -9159,24 +9147,6 @@ function resetAuditFilters() {
     btn.innerText = '🔁 Show Duplicates Only';
     document.getElementById('audit-dup-count').innerText = '';
     renderAuditReport();
-}
-
-async function openAuditReportLogin() {
-    playClick('pop');
-    const pass = await askText("🔒 Enter Audit Code:", '', true);
-    if (pass === "7530" || pass === "audit123") {
-        openAuditReport();
-    } else if (pass !== null) {
-        alert("Wrong Code!");
-    }
-}
-
-async function openAuditReport() {
-    playClick('thud');
-    document.getElementById('audit-report-overlay').style.display = 'flex';
-    setScrollLock(true);
-    document.getElementById('audit-report-table-wrap').innerHTML = '<p style="text-align:center;padding:30px;color:#999;">Loading...</p>';
-    await loadAuditReportData();
 }
 
 function closeAuditReport() {
@@ -12164,5 +12134,14 @@ window.ptPrint = function(id){
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"80b7337066234d5c97e6656da5a7fef3","r":1,"spa":2}' crossorigin="anonymous"></script>
+<style id="clean-type">
+html body :is(#gateway-screen,#kitchen-panel-overlay,#manual-order-overlay,#branch-selector-screen) :is(*,*::placeholder){text-transform:none!important;letter-spacing:normal!important}
+html body :is(#gateway-screen,#kitchen-panel-overlay,#manual-order-overlay,#branch-selector-screen) :is(button,input,select,textarea,div,span,p,b,label,h3,h4):not(.bouncing-logo,.bouncing-logo *){font-size:14px!important}
+html body #kitchen-panel-overlay .order-tag, html body #kitchen-panel-overlay .order-branch-tag{display:none!important}
+html body #branch-selector-screen .branch-card{padding-right:56px!important}
+html body #branch-selector-screen .branch-card::after{content:"";position:absolute;right:24px;top:calc(50% - 6px);width:10px;height:10px;border-top:3px solid #f37021;border-right:3px solid #f37021;transform:rotate(45deg);animation:branch-nudge 1.2s ease-in-out infinite}
+html body #branch-selector-screen .branch-card:active{transform:scale(.97)}
+@keyframes branch-nudge{0%,100%{translate:0 0}50%{translate:6px 0}}
+</style>
 </body>
 </html>
