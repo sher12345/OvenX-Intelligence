@@ -1190,6 +1190,11 @@ img,canvas,video{max-width:100%}
       </div>
       <div class="cash-grid" id="cash-cards"></div>
       <div class="cash-section-title">Transactions Today</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+        <button class="refresh-btn" id="tx-tab-all" onclick="setTxTab(false)">All Sales</button>
+        <button class="refresh-btn" id="tx-tab-staff" onclick="setTxTab(true)">👷 Staff Orders</button>
+        <span id="tx-staff-total" style="font-weight:800;color:var(--orange);font-size:13px;"></span>
+      </div>
       <div style="background:var(--surface);border:1px solid var(--border);border-radius:11px;overflow:hidden;">
         <table class="transactions-table"><thead><tr><th>Bill#</th><th>Time</th><th>Table / Type</th><th>Items</th><th>Rider</th><th>Payment</th><th style="text-align:right;">Amount</th><th>🖨️</th></tr></thead><tbody id="tx-tbody"></tbody></table>
       </div>
@@ -7889,7 +7894,28 @@ const grossSale = bills.reduce((s,o) => s + _grossOf(o), 0);
   cardsEl.className = 'sum-wrap';
   cardsEl.innerHTML = buildSummaryHTML(orders, opening);
 
-  document.getElementById('tx-tbody').innerHTML = orders.slice().reverse().map(o => `
+  _txRows = orders;
+  renderTxTable();
+}
+
+// Transactions list: all sales, or staff orders only. Summary cards above are not filtered.
+let _txRows = [], _txStaffOnly = false;
+function setTxTab(staffOnly) {
+  _txStaffOnly = staffOnly;
+  renderTxTable();
+}
+function renderTxTable() {
+  const staff = _txRows.filter(o => o.method === 'staff');
+  const rows = _txStaffOnly ? staff : _txRows;
+  [['tx-tab-all', !_txStaffOnly], ['tx-tab-staff', _txStaffOnly]].forEach(([id, on]) => {
+    const b = document.getElementById(id);
+    b.style.color = on ? 'var(--green)' : '';
+    b.style.borderColor = on ? 'var(--green)' : '';
+  });
+  document.getElementById('tx-tab-staff').textContent = '👷 Staff Orders (' + staff.length + ')';
+  document.getElementById('tx-staff-total').textContent = _txStaffOnly ? 'Staff total: Rs ' + staff.reduce((s, o) => s + (o.total || 0), 0) : '';
+
+  document.getElementById('tx-tbody').innerHTML = rows.slice().reverse().map(o => `
     <tr>
       <td style="font-family:'Outfit',sans-serif;font-weight:700;color:var(--orange);">${o.billNo||'—'}</td>
       <td>${new Date(o.time).toLocaleTimeString('en-PK',{hour:'2-digit',minute:'2-digit',hour12:true})}</td>
@@ -7917,7 +7943,7 @@ const grossSale = bills.reduce((s,o) => s + _grossOf(o), 0);
         </div>
       </td>
     </tr>
-  `).join('') || '<tr><td colspan="7" style="text-align:center;padding:18px;color:var(--text3);">No transactions yet</td></tr>';
+  `).join('') || `<tr><td colspan="8" style="text-align:center;padding:18px;color:var(--text3);">${_txStaffOnly ? 'No staff orders in this period' : 'No transactions yet'}</td></tr>`;
 }
 
 // ══════════════════════════════════
