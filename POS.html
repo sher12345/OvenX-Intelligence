@@ -1083,7 +1083,7 @@ img,canvas,video{max-width:100%}
           <span style="font-size:13px;color:var(--text2);font-weight:600;white-space:nowrap;">Discount:</span>
           <input class="disc-input" type="number" id="disc-amount" value="0" min="0"
             style="width:70px;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:4px 8px;color:var(--green);font-family:'Outfit',sans-serif;font-size:14px;font-weight:700;outline:none;text-align:center;"
-            oninput="renderOrderTotals(); if(this.value > 0 && !currentOrder.discReason) confirmDiscountReason();" onchange="confirmDiscountReason()">
+            oninput="if(discType==='pct' && this.value > 100) this.value = 100; renderOrderTotals();" onchange="confirmDiscountReason()">
           <button class="disc-type-btn active" id="disc-flat-btn" onclick="setDiscType('flat')">Rs</button>
           <button class="disc-type-btn" id="disc-pct-btn" onclick="setDiscType('pct')">%</button>
           <div style="margin-left:auto;display:flex;gap:4px;">
@@ -3985,20 +3985,35 @@ async function pollWebOrders() {
     const newTax  = Number(order.tax) || 0;
     const newDisc = Number(order.discount) || 0;
     const newSub  = Math.round(Number(order.subtotal) || 0);
-    if (mine.fromWeb && (mine.webTax !== newTax || (mine.discAmount || 0) !== newDisc)) {
+    // Only take the discount from the database when it CHANGED there,
+    // so a discount the cashier just typed is not wiped by the next poll.
+    const discChanged = mine.dbDisc === undefined ? (newDisc > 0 && !mine.discAmount) : mine.dbDisc !== newDisc;
+    mine.dbDisc = newDisc;
+    if (currentOrder.id === order.id) currentOrder.dbDisc = newDisc;
+    // Same rupees the POS already has = our own save coming back; keep the cashier's Rs / % choice
+    const posDisc = getOrderTotal(mine.items || [], mine.type, false, 0, mine.discAmount || 0, mine.discType || 'flat', 0).disc;
+    const fromKitchen = discChanged && !(mine.items && mine.items.length && posDisc === newDisc);
+    if (mine.fromWeb && (mine.webTax !== newTax || fromKitchen)) {
       mine.webTax = newTax;
-      mine.discAmount = newDisc;
-      mine.discType = 'flat';
-      mine.discReason = newDisc > 0 ? 'Applied on web/kitchen order' : '';
+      if (fromKitchen) {
+        mine.discAmount = newDisc;
+        mine.discType = 'flat';
+        mine.discReason = newDisc > 0 ? 'Applied on web/kitchen order' : '';
+      }
       if (mine.items && mine.items.length && typeof _captureWebLock === 'function') _captureWebLock(mine, newSub);
       if (currentOrder.id === order.id) {
         Object.assign(currentOrder, {
-          webTax: mine.webTax, discAmount: mine.discAmount, discType: 'flat', discReason: mine.discReason,
+          webTax: mine.webTax, discAmount: mine.discAmount, discType: mine.discType, discReason: mine.discReason,
           webLocked: mine.webLocked, webSubtotal: mine.webSubtotal, webFood: mine.webFood, webDisc: mine.webDisc,
           webSc: mine.webSc, webScPct: mine.webScPct, webSig: mine.webSig,
           taxPercent: mine.taxPercent, taxEnabled: mine.taxEnabled
         });
-        document.getElementById('disc-amount').value = newDisc;
+        if (fromKitchen) {
+          document.getElementById('disc-amount').value = newDisc;
+          discType = 'flat';
+          syncDiscUI();
+          showKitchenDiscAsPct();
+        }
         if (mine.taxPercent !== undefined) document.getElementById('tax-pct').value = mine.taxPercent;
         renderOrderTotals();
       }
@@ -4053,7 +4068,7 @@ async function pollWebOrders() {
         deliveryAddress: orderType === 'Delivery' ? (order.location || '') : '', // ✅ Pulls actual address
         webTax: Number(order.tax) || 0,
         ..._taxSetup(orderType, order.payment_method),
-        discAmount: Number(order.discount) || 0, discType: 'flat',
+        discAmount: Number(order.discount) || 0, discType: 'flat', dbDisc: Number(order.discount) || 0,
         discReason: (Number(order.discount) || 0) > 0 ? 'Applied on web/kitchen order' : '',
         customerName: order.customer_name || '', customerPhone: order.phone || '',
         scEnabled: orderType === 'Dine-In', scPct: 7, sentToKitchen: true, staff: 'Web'
@@ -4562,6 +4577,7 @@ document.getElementById('collect-btn').style.display = 'block';
   document.getElementById('disc-amount').value = currentOrder.discAmount || 0;
   discType = currentOrder.discType || 'flat';
   syncDiscUI();
+  showKitchenDiscAsPct();
 
   // Pending web order banner
   const banner = document.getElementById('pending-banner');
@@ -4660,7 +4676,32 @@ function syncSCUI() {
 }
 function getSCPct() { return parseInt(document.getElementById('sc-pct').value) || 0; }
 
+// Rupee amount -> the same discount as a %
+function rsToPct(rs, items) {
+  const base = getOrderTotal(items, 'Takeaway', false, 0, Infinity, 'flat', 0).disc; // no drinks, no deals
+  if (!(rs > 0) || !base) return 0;
+  if (rs >= base) return 100;
+  const whole = Math.round(rs * 100 / base);
+  return Math.round(base * whole / 100) === rs ? whole : Math.round(rs * 10000 / base) / 100;
+}
+// A discount that came from the web / Kitchen Panel arrives in rupees: show it as %
+function showKitchenDiscAsPct() {
+  const box = document.getElementById('disc-amount');
+  if (discType === 'pct' || currentOrder.discReason !== 'Applied on web/kitchen order' || !currentOrder.items.length) return;
+  box.value = rsToPct(parseFloat(box.value) || 0, currentOrder.items);
+  discType = currentOrder.discType = 'pct';
+  currentOrder.discAmount = parseFloat(box.value);
+  syncDiscUI();
+}
 function setDiscType(t) {
+  // Switching Rs <-> % keeps the same money off, so 660 can never turn into 660%
+  const box = document.getElementById('disc-amount');
+  const v = parseFloat(box.value) || 0;
+  if (t !== discType && v > 0 && currentOrder.items.length) {
+    box.value = t === 'pct' ? rsToPct(v, currentOrder.items)
+      : getOrderTotal(currentOrder.items, currentOrder.type, false, 0, v, 'pct', 0).disc;
+    currentOrder.discReason = 'Applied by cashier';
+  }
   discType = t;
   syncDiscUI();
   renderOrderTotals();
@@ -4680,6 +4721,7 @@ function setDelCharge(amt) {
   renderOrderTotals(); saveTableOrder();
 }
 function setDisc(amt) {
+  if (amt > 0) { discType = 'flat'; syncDiscUI(); }
   document.getElementById('disc-amount').value = amt;
   renderOrderTotals();
   confirmDiscountReason();
@@ -5205,11 +5247,21 @@ function saveTableOrder() {
       // ✅ FIX: Keep the actual address. Do NOT overwrite with "DEL 1"
       location: isDelivery ? (addr || currentOrder.table) : currentOrder.table, 
       delivery_fee: delCharge,
+      discount: getOrderTotal(currentOrder.items, currentOrder.type, false, 0, parseFloat(document.getElementById('disc-amount').value) || 0, discType, 0).disc,
       subtotal: (() => { const t = getOrderTotal(currentOrder.items, currentOrder.type, scEnabled, getSCPct(), parseFloat(document.getElementById('disc-amount').value) || 0, discType, 0); return t.grand - (t.tax || 0); })(),
 tax: (() => { const t = getOrderTotal(currentOrder.items, currentOrder.type, scEnabled, getSCPct(), parseFloat(document.getElementById('disc-amount').value) || 0, discType, 0); return t.tax || 0; })(),
       customer_name: document.getElementById('order-customer-name')?.value || null,
       phone: document.getElementById('order-customer-phone')?.value || null
     }, { eq: [['id', currentOrder.id]] });
+  }
+
+  // Dine-In web orders: send the discount back too, so Kitchen Panel shows the same total
+  if (currentOrder.type === 'Dine-In' && currentOrder.fromWeb && currentOrder.id
+      && currentOrder.items.length && sb) {
+    const t = getOrderTotal(currentOrder.items, currentOrder.type, scEnabled, getSCPct(), parseFloat(document.getElementById('disc-amount').value) || 0, discType, 0);
+    sbWrite('kitchen_orders', 'update',
+      { discount: t.disc, tax: t.tax, subtotal: t.grand - t.tax },
+      { eq: [['id', currentOrder.id]] });
   }
 }
 
