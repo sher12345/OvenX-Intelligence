@@ -17188,10 +17188,13 @@ function varList(c,typed){if(!c.days.length)return'<p style="color:#ff6b6b">No c
     +line('<b>Total</b>',Object.fromEntries(['gc','pc','go','po','ge','pe','cash','online','total'].map(k=>[k,t(k)])))+'</table></div></details>';}
 const SC_SHARE=0.2; // company keeps this part of the service charge as profit
 function compute(d){
-  let gross=0;const c={fp:0,online:0,card:0},br=BR.map(()=>0),detail=BR.map(()=>[]);
-  d.tx.forEach(t=>{const v=+t.total||0;
-    if(t.type==='Expense'){const h=(t.items_text||t.return_reason||'').toLowerCase();let i=BR.findIndex(b=>b[1]&&new RegExp(b[1]).test(h));if(i<0)i=BR.length-1;br[i]+=Math.abs(v);detail[i].push(h+' '+rs(Math.abs(v)));return}
-    gross+=v;const m=(t.method||'').toLowerCase();
+  let gross=0,finance=0;const finDetail=[],c={fp:0,online:0,card:0},br=BR.map(()=>0),detail=BR.map(()=>[]);
+  d.tx.forEach(t=>{_stripRiderFee(t); // same sales rule as the month card
+    const v=+t.total||0;
+    if(t.type==='Expense'){const h=(t.items_text||t.return_reason||'').toLowerCase();
+      if(/^\s*\[finance\]/.test(h)){finance+=Math.abs(v);finDetail.push(h+' '+rs(Math.abs(v)));return} // owner paid, not the branch
+     let i=BR.findIndex(b=>b[1]&&new RegExp(b[1]).test(h));if(i<0)i=BR.length-1;br[i]+=Math.abs(v);detail[i].push(h+' '+rs(Math.abs(v)));return}
+    const m=(t.method||'').toLowerCase();if(NON_BILL.includes(m))return;gross+=v;
     if(m==='foodpanda')c.fp+=v;else if(m==='bank')c.online+=v;else if(m==='card')c.card+=v;else if(m==='split')c.card+=+t.split_card||0;
     else if(m==='staff')br[BR.findIndex(b=>b[1]==='credit food')]+=v});
   const days=dayDiffs(d.dec,d.sales||{}),autoVar=days.reduce((a,x)=>a+x.total,0);
@@ -17204,10 +17207,10 @@ function compute(d){
   Object.keys(sup).forEach(n=>{const w=low(n.split(' ')[0]);if(!used[n]&&!(w.length>2&&till.some(x=>x.includes(w))))auto[n]=sup[n]});
   const merged=mergeNames(auto,M.gone||{}),names=[...new Set([...OWN,...Object.keys(merged.out),...(M.added||[])])].filter(n=>!(M.gone||{})[n]);
   const owners=names.map(n=>{const a=merged.out[n]??auto[n];return{n,grn:a,from:merged.from[n],v:val('o:'+n,0)}});
-  const branch=br.reduce((a,v,i)=>a+val('b'+i,v),0),owner=owners.reduce((a,o)=>a+o.v,0);
+  const branch=br.reduce((a,v,i)=>a+val('b'+i,v),0),owner=owners.reduce((a,o)=>a+o.v,0)+finance;
   const open=val('open',d.open.value),close=val('close',d.close.value),scIdx=BR.findIndex(b=>b[0]==='Service Charges'),scShare=val('b'+scIdx,br[scIdx])*SC_SHARE,ded=[['fp',c.fp],['on',c.online],['mz',c.card]].reduce((a,[k,v])=>a+val(k+'t',(M[k+'r']??'')===''?0:v-num(k+'r')),0),profit=gross-owner-branch-ded+scShare;
   const goods=Object.values(sup).reduce((a,v)=>a+v,0),wh=val('b0',br[0]),tillExp=branch-wh,branchProfit=gross-tillExp-goods-ded+scShare;
-  return{ded,goods,tillExp,branchProfit,scShare,owners,days,autoVar,gross,variance,net,credit,cash,c,br,detail,branch,owner,open,close,profit,actual:profit+close-open};
+  return{finance,finDetail,ded,goods,tillExp,branchProfit,scShare,owners,days,autoVar,gross,variance,net,credit,cash,c,br,detail,branch,owner,open,close,profit,actual:profit+close-open};
 }
 const key=()=>'closing2:'+D.branch+':'+D.month;
 const row=(...x)=>'<tr>'+x.map((v,i)=>`<td class="${i?'r':''}">${v}</td>`).join('')+'</tr>';
@@ -17224,7 +17227,7 @@ function render(){const c=compute(D),opened=[...$('out').querySelectorAll('detai
   $('out').innerHTML='<div id="mc-sum"></div><h3>Income</h3><table>'+row('Gross Income',rs(c.gross))+row('Variance <small>filled from shift reports; + extra, − short</small>',inp('var',c.autoVar))+row('Net Sale',rs(c.net))+row('Credit Sale',rs(c.credit))+row('Cash Sale',rs(c.cash))+stock('Opening stock','open',D.open)+stock('Closing stock','close',D.close)+'</table>'
   +varList(c,(M.var??'')!=='')+stockList('Opening stock items',D.open,(M.open??'')!=='')+stockList('Closing stock items',D.close,(M.close??'')!=='')
   +'<h3>Credit Sale Details</h3><table>'+row('','Amount','Received','Tax on amount','Tax ratio')+cr.map(([l,v,k])=>row(l,rs(v),inp(k+'r'),inp(k+'t'),v&&num(k+'t')?(100*num(k+'t')/v).toFixed(1)+'%':'-')).join('')+'</table>'
-  +'<h3>Owner Paid</h3><p><small>Type only what the owner paid. GRN totals are shown for reference and are not counted. Type 0 if the owner paid nothing.</small></p><table>'+c.owners.map(o=>row(esc(o.n)+(o.grn?` <small class="no">GRN total ${rs(o.grn)}, not counted</small>`:'')+(o.from&&o.from.length>1?`<br><small class="no">${esc(o.from.join(' + '))}</small>`:''),inp('o:'+o.n)+` <button class="no" data-del="${esc(o.n)}" title="Remove">✕</button>`)).join('')+'</table><p class="no"><input id="mc-newrow" placeholder="New account name"> <button id="mc-add">+ Add row</button></p>'
+  +'<h3>Owner Paid</h3><p><small>Type only what the owner paid. GRN totals are shown for reference and are not counted. Type 0 if the owner paid nothing.</small></p>'+(c.finance?'<p>Finance expenses recorded in POS: <b>'+rs(c.finance)+'</b>, already in Owner paid total. Do not type them again below.<br><small>'+esc(c.finDetail.join(', '))+'</small></p>':'')+'<table>'+c.owners.map(o=>row(esc(o.n)+(o.grn?` <small class="no">GRN total ${rs(o.grn)}, not counted</small>`:'')+(o.from&&o.from.length>1?`<br><small class="no">${esc(o.from.join(' + '))}</small>`:''),inp('o:'+o.n)+` <button class="no" data-del="${esc(o.n)}" title="Remove">✕</button>`)).join('')+'</table><p class="no"><input id="mc-newrow" placeholder="New account name"> <button id="mc-add">+ Add row</button></p>'
   +`<details><summary><b>Branch Paid (till expenses): ${rs(c.branch)}</b> <small>counted in the total, open to check</small></summary><table>`+BR.map((b,i)=>row(b[0]+(c.detail[i].length?`<br><small class="no">${esc(c.detail[i].join(', '))}</small>`:''),inp('b'+i,c.br[i]))).join('')+'</table></details>';
   $('out').querySelectorAll('details').forEach((x,i)=>{x.open=!!opened[i]});
   totals();}
@@ -17250,7 +17253,7 @@ function stockList(label,s,typed){
  $('go').onclick=async()=>{const br=$('br').value,month=$('mo').value;if(!month)return;const[y,m]=month.split('-').map(Number),a=month+'-01',b=month+'-'+new Date(Date.UTC(y,m,0)).getUTCDate(),prev=new Date(Date.UTC(y,m-1,0)).toISOString().slice(0,10);
   $('msg').textContent='Loading…';$('out').innerHTML='';$('title').textContent='';
   try{   const from=a+'T05:00:00.000Z',to=new Date(Date.UTC(y,m,1,5)).toISOString();
-   const[tx,grn,dec,open,close]=await Promise.all([all('shift_transactions','id,type,method,total,split_card,items_text,return_reason','date',br,a,b),all('pos_grn','id,supplier,grandtotal','bizday',br,a,b),all('cashier_declarations','id,session_id,attempt_no,staff,cash_amount,online_amount,expenses_amount,shift_end','shift_end',br,from,to),stockAt(br,prev),stockAt(br,b)]);
+   const[tx,grn,dec,open,close]=await Promise.all([all('shift_transactions','id,created_at,type,method,total,split_cash,split_card,delivery_charge,items_text,return_reason','created_at',br,from,to),all('pos_grn','id,supplier,grandtotal','bizday',br,a,b),all('cashier_declarations','id,session_id,attempt_no,staff,cash_amount,online_amount,expenses_amount,shift_end','shift_end',br,from,to),stockAt(br,prev),stockAt(br,b)]);
    const sales=await shiftSales(br,dec);
    D={branch:br,month,tx,grn,dec,open,close,sales};try{M=JSON.parse(localStorage.getItem(key()))||{}}catch(e){M={}}
    $('msg').textContent=tx.length?'':'No records found for this month.';render();}
