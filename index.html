@@ -6604,8 +6604,16 @@ function kitchenCardHtml(o, cardMap){
        </div>` 
     : '';
 
+  // Delivery only: change payment method (and tax) after the order is punched
+  let payHtml = '';
+  if (o.type === 'Delivery' && !K_PAY_LOCKED.includes(o.status)) {
+    const current = o.payment_method || 'Cash';
+    payHtml = `<div style="margin-top:10px;"><span style="font-size:11px; font-weight:700; color:#888;">Payment (PRA tax):</span><div style="display:flex; gap:6px; margin-top:5px;">${['Cash','Card','Online'].map(m => `<button class="btn-action" style="flex:1; background:${current === m ? 'var(--red)' : '#9ca3af'};" onclick="adminChangePayment('${o.id}', '${m}')">${current === m ? '✓ ' : ''}${m} ${m === 'Cash' ? '0%' : '8%'}</button>`).join('')}</div></div>`;
+  }
+
   return `<span class="kitchen-badge kb-${escHtml(o.status.toLowerCase())}">${escHtml(statusLabel(o.status))}</span><div style="font-weight:700; color:var(--red); font-size:18px;">${escHtml(o.type)} - ${escHtml(o.location)} <span class="order-branch-tag ${escHtml(orderBranch)}">${escHtml(orderBranch)}</span></div>${customerInfoHtml}${cardBadgeHtml(cardMap[o.id])}<div class='order-timer'></div>${voidBanner}<div style="white-space:pre-wrap; font-weight:600; font-size:14px; background:#f9f9f9; padding:10px; border-radius:15px; margin-top:10px;">${escHtml(o.items)}</div>
 ${priceHtml}
+${payHtml}
 <div class="admin-actions">
   <button class="btn-action btn-void-item" onclick="adminVoidItem('${o.id}', '${b64enc(o.items)}', ${o.subtotal || 0}, '${jsq(o.payment_method || 'Cash')}', ${o.tax || 0}, '${jsq(o.type)}', ${o.discount || 0}, ${o.eligible_subtotal || 0})">Void Item</button>
   <button class="btn-action btn-recall" onclick="adminRecallItem('${o.id}', '${b64enc(o.items)}', ${o.subtotal || 0}, '${jsq(o.payment_method || 'Cash')}', ${o.tax || 0}, '${jsq(o.type)}', ${o.discount || 0}, ${o.eligible_subtotal || 0})">Recall</button>
@@ -7325,6 +7333,39 @@ function markKitchenPrinted(id) {
         renderKitchenOrders();
     } catch (e) { /* alert already shown */ }
 }
+// Once the POS has booked the sale, changing the kitchen row would not change the books
+const K_PAY_LOCKED = ['OUT','PAID','CLOSED','VOIDED','CANCELLED','RETURNED'];
+
+async function adminChangePayment(id, method) {
+    if (window._payBusy) return;
+    window._payBusy = true;
+    try {
+        // Read the latest bill, in case items or discount changed since the card was drawn
+        const { data: o, error } = await sb.from('kitchen_orders').select('*').eq('id', id).single();
+        if (error || !o) return alert('Could not load the order. Please try again.');
+        if (o.type !== 'Delivery' || K_PAY_LOCKED.includes(o.status)) return alert('Payment can no longer be changed for this order.');
+        if ((o.payment_method || 'Cash') === method) return;
+
+        // Same rule as POS: tax on food after discount, never on drinks or dips
+        let taxable = 0;
+        String(o.items || '').split('\n').forEach(line => {
+            const m = line.trim().match(/^(.*?)\s@\sRs\s+(\d+)/);
+            if (m && !isTaxExempt(m[1])) taxable += parseInt(m[2], 10) || 0;
+        });
+        const rate = method === 'Card' ? TAX_RATE_CARD : method === 'Online' ? TAX_RATE_ONLINE : 0;
+        const tax = Math.round(Math.max(0, taxable - (o.discount || 0)) * rate);
+        const total = (o.subtotal || 0) + tax + (o.delivery_fee || 0);
+
+        if (!confirm('Change payment to ' + method + '?\nTax: Rs ' + tax + '\nNew total: Rs ' + total)) return;
+        playClick('pop');
+
+        const { data: saved, error: saveErr } = await sb.from('kitchen_orders')
+            .update({ payment_method: method, tax }).eq('id', id).select('id');
+        if (saveErr || !saved || !saved.length) return alert('Payment was not saved. ' + (saveErr?.message || ''));
+        await renderKitchenOrders();
+    } finally { window._payBusy = false; }
+}
+
     async function adminChangeTable(id, currentLoc) {
     const nl = await askText("New Table/Address:", currentLoc);
     if (!nl) return;
