@@ -6622,7 +6622,7 @@ ${payHtml}
   <button class="btn-action" style="background:#7c3aed;" onclick="openCardEntry('${o.id}')">${cardMap[o.id] ? 'Card ✓' : 'Card'}</button>
   <button class="btn-action btn-void-order" onclick="adminVoidOrder('${o.id}')">Void All</button>
   <button class="btn-action btn-print-front" onclick="printOrderData('${o.id}', 'front')">Front</button>
-  <button class="btn-action btn-print-kitchen ${isKitchenPrinted(o.id) ? 'printed' : ''}" onclick="printOrderData('${o.id}', 'kitchen')">${isKitchenPrinted(o.id) ? 'Sent' : 'Kitchen'}</button>
+  <button class="btn-action btn-print-kitchen ${kitchenButtonState(o).cls}" onclick="printOrderData('${o.id}', 'kitchen')">${kitchenButtonState(o).label}</button>
   ${o.type === 'Delivery' ? `<button class="btn-action btn-send-cc" onclick="sendToCC('${o.id}', '${b64enc(o.items)}', '${jsq(o.location)}', ${o.subtotal || 0}, ${o.delivery_fee || 0}, '${o.created_at}', this)">Notify Customer</button>` : ''}
 </div>
 ${riderHtml}
@@ -7055,23 +7055,15 @@ function parseKitchenItems(itemsText) {
 }
 
 // ── Kitchen print memory (so recalls print ONLY the new items) ──
-const _KSNAP_KEY = 'ovenx_kitchen_snap';
 function _ksnapKey(it) {
     return it.name + '|' + it.notes.filter(n => n && !/^(recall|smart add-on|add-on)$/i.test(n)).join(';');
 }
-function getKitchenSnap(id) {
-    try { return (JSON.parse(localStorage.getItem(_KSNAP_KEY) || '{}'))[String(id)] || null; } catch (e) { return null; }
-}
-function saveKitchenSnap(id, itemsText) {
-    try {
-        const all = JSON.parse(localStorage.getItem(_KSNAP_KEY) || '{}');
-        const snap = {};
-        parseKitchenItems(itemsText).forEach(it => { const k = _ksnapKey(it); snap[k] = (snap[k] || 0) + it.qty; });
-        all[String(id)] = snap;
-        const ids = Object.keys(all);
-        if (ids.length > 300) delete all[ids[0]];   // keep it small
-        localStorage.setItem(_KSNAP_KEY, JSON.stringify(all));
-    } catch (e) {}
+// What was already sent is stored on the order row, so every screen sees it
+function getKitchenSnap(o) {
+    if (o.kitchen_sent_items == null) return null;
+    const snap = {};
+    parseKitchenItems(o.kitchen_sent_items).forEach(it => { const k = _ksnapKey(it); snap[k] = (snap[k] || 0) + it.qty; });
+    return snap;
 }
 // Items not yet printed to kitchen (qty = only the NEW quantity)
 function diffKitchenItems(items, snap) {
@@ -7220,7 +7212,7 @@ ${sc > 0 ? `
 
         // RECALL LOGIC: if this order was already printed to kitchen, print only what's new
         const allItems = parseKitchenItems(o.items);
-        const prevSnap = getKitchenSnap(o.id);
+        const prevSnap = getKitchenSnap(o);
         let printItems = allItems, isRecall = false;
         if (prevSnap) {
             const fresh = diffKitchenItems(allItems, prevSnap);
@@ -7269,17 +7261,24 @@ ${sc > 0 ? `
     setTimeout(() => {
         window.print();
         printArea.innerHTML = "";
-        if (type === 'kitchen') { saveKitchenSnap(id, o.items); markKitchenPrinted(id); }
+        if (type === 'kitchen') markKitchenSent(id, o.items);
     }, 400);
 }
-const _kPrinted = new Set(JSON.parse(localStorage.getItem('ovenx_kitchen_printed') || '[]'));
-function isKitchenPrinted(id) { return _kPrinted.has(String(id)); }
-function markKitchenPrinted(id) {
-    id = String(id);
-    _kPrinted.add(id);
-    try { localStorage.setItem('ovenx_kitchen_printed', JSON.stringify([..._kPrinted].slice(-500))); } catch (e) {}
-    const btn = document.querySelector(`#kitchen-orders-list>.kitchen-card[data-id="${id}"] .btn-print-kitchen`);
-    if (btn) { btn.classList.add('printed'); btn.innerHTML = 'Sent'; }
+function kitchenButtonState(o) {
+    const snap = getKitchenSnap(o);
+    if (!snap) return { cls: '', label: 'Kitchen' };
+    if (diffKitchenItems(parseKitchenItems(o.items), snap).length) return { cls: '', label: 'Send New' };
+    return { cls: 'printed', label: 'Sent' };
+}
+async function markKitchenSent(id, itemsText) {
+    const { data, error } = await sb.from('kitchen_orders')
+        .update({ kitchen_sent_items: itemsText || '', kitchen_sent_at: new Date().toISOString() })
+        .eq('id', id).select('id');
+    if (error || !data || !data.length) {
+        alert('Ticket printed, but "Sent" could not be shared with other screens. Tell them it is sent.\n' + (error?.message || ''));
+        return;
+    }
+    renderKitchenOrders();
 }
 
     function renderAuditUI(orders) {
@@ -8557,6 +8556,10 @@ function addFromAR(){
         }
         
         sb.channel('kitchen-dashboard')
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'kitchen_orders' }, (payload) => {
+            if (!kitchenBranchFilter || (payload.new?.branch || 'MULTAN') !== kitchenBranchFilter) return;
+            if (document.getElementById('kitchen-panel-overlay').style.display === 'flex') renderKitchenOrders();
+        })
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'kitchen_orders' }, (payload) => {
             if (!kitchenBranchFilter || (payload.new?.branch || 'MULTAN') !== kitchenBranchFilter) return;
             const incomingOrderType = payload.new?.type || '';
