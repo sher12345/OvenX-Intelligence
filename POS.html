@@ -2833,13 +2833,15 @@ function expandSaleItem(item, ctx) {
 
 function newConsAcc() { return { agg: new Map(), unmapped: {}, missing: {}, sold: {} }; }
 function _addUsage(acc, ing, qty, source, isPack) {
-  const canon = ingCanon(ing.name);
+  const st = ing.ingredient_id && _ingIndex.byId.get(String(ing.ingredient_id));
+  const nm = st ? st.name : ing.name;
+  const canon = ingCanon(nm);
   let unit = ing.unit || '', u = unit.toLowerCase();
   if (u === 'kg') { unit = 'g'; qty *= 1000; } else if (u === 'l' || u === 'ltr') { unit = 'ml'; qty *= 1000; }
   const key = canon + '||' + _unitFamily(unit);   // bottle + pcs are the same thing; g + pcs are not
   let r = acc.agg.get(key);
   if (!r) {
-    r = { key, canon, name: _ING_DISPLAY[canon] || ing.name, unit, ingredient_id: null, qty: 0, isPackaging: false, sources: {} };
+    r = { key, canon, name: _ING_DISPLAY[canon] || nm, unit, ingredient_id: null, qty: 0, isPackaging: false, sources: {} };
     acc.agg.set(key, r);
   }
   if (!r.ingredient_id && ing.ingredient_id) r.ingredient_id = ing.ingredient_id;
