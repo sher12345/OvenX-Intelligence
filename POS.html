@@ -17756,3 +17756,28 @@ window.openMonthlyClosing = function () {
   };
 })();
 </script>
+<script id="wokiva-menu">
+// Wokiva (Chinese kitchen) dishes that were not already on the menu. Bahawalpur only (bwp:true).
+(function () {
+  const add = (cat, list) => {
+    if (!menuData[cat]) menuData[cat] = [];
+    list.forEach(([n, p]) => menuData[cat].push({ n, p, bwp: true }));
+  };
+  const soup = () => ({ Single: 249, 'Half Bowl': 549, Family: 849 });
+  const wok = () => ({ Platter: 1299, 'Single Bowl': 949 });
+  add('Wokiva Soups', [['Hot & Sour Soup', soup()], ['Chicken Corn Soup', soup()], ['B90B Special Soup', soup()]]);
+  add('Wokiva Starters', [['Crispy Fish Crackers', 349], ['Crispy Chicken Wings', { Single: 399, Value: 780 }], ['Spicy Chicken Wings', 799],
+    ['Honey Chilli Wings', 799], ['Thai-Style Mini Drumsticks', { '3 pc': 649, '6 pc': 1249 }], ['Dhaka-Style Chicken', 1049],
+    ['Dhaka-Style Fish', 1799], ['Fish Fingers & Fries', 1799], ['Crispy Honey Chicken', 1199], ['Adobo-Style Chicken', 1099]]);
+  add('Wokiva Noodles', [['Vegetable Chow Mein', 599], ['Chicken Chow Mein', 849], ['Shanghai Chow Mein', 899], ['American Chop Suey', 899], ['Thai-Style Noodles', 799]]);
+  add('Wokiva Wok & Gravy', ['Butter Mushroom Garlic Chicken', 'Sesame Chicken', 'Hot & Spicy Chicken', 'Cashew Chicken', 'Almond Chicken',
+    'Oyster Sauce Chicken', 'Chicken Manchurian', 'Mongolian Chicken', 'Dry Chilli Chicken', 'Pineapple Cherry Chicken'].map(n => [n, wok()]));
+  add('Wokiva Steaks & Grills', [['Stuffed Chicken with Pineapple Sauce', 1849], ['Grilled Fish with Moroccan Sauce', 1849],
+    ['Grilled Fish with Jalapeno Sauce', 1899], ['Grilled Red Snapper with Rice', 1899], ['Neapolitan Chicken with Rice', 1699],
+    ['Mediterranean Chicken', 1699], ['BBQ Steak', 1699], ['Stuffed Chicken with Mexican Sauce', 1699]]);
+  add('Wokiva Pasta & Sides', [['Penne Butter Pasta', 899], ['Italian-Style Pasta', 899], ['Penne Mushroom Pasta', 899],
+    ['Masala Fries', { Reg: 249, Large: 349 }], ['Honey Chilli Fries', 599]]);
+  add('Fried Burgers', [['Zinger Nug Burger', 599]]);
+  add('Drinks', [['Double Espresso', 220], ['Long Black', 180]]);
+})();
+</script>
